@@ -83,6 +83,19 @@ export const sendEnvelopeResponseSchema = z.object({
   signNowEmailed: z.boolean().optional(),
   /** The sender's own signing page, when they can sign it now. */
   signNowPath: z.string().startsWith("/sign/").optional(),
+  /**
+   * The signing links of everyone invited, when the envelope is delivered
+   * embedded: nothing was emailed, so the calling app carries the link.
+   */
+  signingLinks: z
+    .array(
+      z.object({
+        email: z.string(),
+        name: z.string().trim().min(1).max(160),
+        signUrl: z.string().url(),
+      }),
+    )
+    .optional(),
 });
 
 export const voidEnvelopeResponseSchema = z.object({

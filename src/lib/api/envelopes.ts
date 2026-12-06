@@ -225,7 +225,7 @@ export async function sendEnvelopeForApi(
   options: ApiSendOptions,
   database: DbPool = getDb(),
 ) {
-  await sendDraftEnvelope(
+  return sendDraftEnvelope(
     actor.userId,
     envelopeId,
     {
@@ -265,6 +265,8 @@ export async function createEnvelopeForApi(
     { database },
   );
   const envelopeId = draft.envelope.id;
+
+  let sent: Awaited<ReturnType<typeof sendDraftEnvelope>> | null = null;
 
   try {
     for (const [index, field] of input.fields.entries()) {
@@ -341,7 +343,7 @@ export async function createEnvelopeForApi(
     );
 
     if (input.send) {
-      await sendEnvelopeForApi(actor, envelopeId, input.send, database);
+      sent = await sendEnvelopeForApi(actor, envelopeId, input.send, database);
     }
   } catch (error) {
     await deleteDraftEnvelope(actor.userId, envelopeId, { database }).catch(
@@ -365,7 +367,11 @@ export async function createEnvelopeForApi(
     );
   }
 
-  return envelope;
+  // Embedded delivery emails nobody, so the caller is handed the signing
+  // links it is expected to deliver itself.
+  return sent?.signingLinks
+    ? { ...envelope, signingLinks: sent.signingLinks }
+    : envelope;
 }
 
 /** Sets what an envelope made from a template keeps for the API. */

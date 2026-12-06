@@ -90,6 +90,7 @@ import {
 } from "./services/audit.ts";
 import {
   createEmailService,
+  createLazyEmailService,
   EMAIL_NOT_CONNECTED_MESSAGE,
   isEmailNotConnectedError,
   resolveEmailAddresses,
@@ -3091,7 +3092,13 @@ export async function sendDraftEnvelope(
     );
   }
 
-  const emailService = createEmailServiceForSending();
+  // An embedded send emails nobody: the calling app delivers the signing link
+  // (it is handed back in signingLinks below), so a mail provider is only
+  // required when there is an invitation to actually send. The lazy service
+  // builds on the first send and keeps the same 503 when none is connected.
+  const emailService = createLazyEmailService(() =>
+    createEmailServiceForSending(),
+  );
   const storageService = createStorageService();
   const sourcePdfHead = await storageService.headObject(envelope.sourcePdfKey);
 
@@ -3349,6 +3356,13 @@ export async function sendDraftEnvelope(
       ),
       redirectPath: `/envelopes/${envelopeId}`,
       sentAt,
+      // No invitation goes out in this mode, so the caller is given the link
+      // to deliver itself (a text message, a portal, an iframe).
+      signingLinks: firstSigners.map((signer) => ({
+        email: signer.email,
+        name: signer.name,
+        signUrl: issuedLinks.get(signer.id)!.url,
+      })),
     });
   }
 

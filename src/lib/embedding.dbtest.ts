@@ -30,6 +30,7 @@ import {
   changeEnvelopeReminders,
   correctSentEnvelopeSigner,
   EnvelopeMutationError,
+  sendDraftEnvelope,
 } from "./envelopes.ts";
 import { ReminderMutationError, sendManualEnvelopeNudge } from "./reminders.ts";
 import { hashOpaqueToken } from "./services/opaque-tokens.ts";
@@ -293,6 +294,71 @@ test("an embedded send is refused while no site is allowed, or with signer check
       error.statusCode === 400 &&
       /automatic reminders/.test(error.message),
   );
+});
+
+test("an embedded send needs no mail provider: nothing is emailed and the caller gets the link", async () => {
+  const admin = await createAdmin();
+
+  await addEmbedOrigin(admin, ORIGIN, { database });
+
+  // What a deployment with no provider connected looks like: no driver and no
+  // RESEND_API_KEY. Capturing is the test's own driver, so the capture
+  // setting goes too. Embedded envelopes email nobody, so none of that may
+  // stop the send.
+  const saved = {
+    EMAIL_DRIVER: process.env.EMAIL_DRIVER,
+    RESEND_API_KEY: process.env.RESEND_API_KEY,
+  };
+  delete process.env.EMAIL_DRIVER;
+  delete process.env.RESEND_API_KEY;
+
+  try {
+    const draftOnly = { ...request() };
+    delete draftOnly.send;
+
+    const draft = await createEnvelopeForApi(
+      admin,
+      apiCreateEnvelopeSchema.parse(draftOnly),
+      { body: pdf, contentType: "application/pdf", filename: "a.pdf" },
+      database,
+    );
+
+    assert.equal(draft.status, "draft");
+
+    const sent = await sendDraftEnvelope(
+      admin.userId,
+      draft.id,
+      {
+        delivery: "embedded",
+        senderEmail: admin.email,
+        senderName: "Sender",
+      },
+      { database },
+    );
+
+    // Only the first step's signer is invited, and nothing was emailed: the
+    // link the caller is handed is the only way the signer can get there.
+    assert.equal(sent.signingLinks?.length, 1);
+    assert.equal(sent.signingLinks?.[0]?.email, draft.signers[0]?.email);
+    assert.match(sent.signingLinks?.[0]?.signUrl ?? "", /\/sign\/[A-Za-z0-9_-]+$/);
+    assert.equal(await invitationsTo(draft.signers[0]!.email), 0);
+
+    // The API create-with-send hands the same links back on the envelope.
+    const viaApi = await create(admin);
+
+    assert.equal(viaApi.status, "sent");
+    assert.equal(viaApi.signingLinks?.[0]?.email, viaApi.signers[0]?.email);
+    assert.match(viaApi.signingLinks?.[0]?.signUrl ?? "", /\/sign\/[A-Za-z0-9_-]+$/);
+    assert.equal(await invitationsTo(viaApi.signers[0]!.email), 0);
+  } finally {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = value;
+      }
+    }
+  }
 });
 
 test("an embedded envelope emails no invitation, and the app gets a link for the signer whose turn it is", async () => {

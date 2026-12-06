@@ -91,7 +91,9 @@ export function buildSignerPrivacyProcessorsText(
     const storagePhrase =
       deployment.storage === "blob"
         ? "file storage (Vercel Blob)"
-        : "the site's configured file storage";
+        : deployment.storage === "supabase"
+          ? "file storage (Supabase Storage)"
+          : "the site's configured file storage";
 
     return `${intro} The services that run this site process it for ${organizationObject}: the hosting provider (Vercel), the database provider (such as Neon), ${storagePhrase} and the email provider (Resend). Some are based in the United States; ${EEA_TRANSFER_CLAUSE}`;
   }

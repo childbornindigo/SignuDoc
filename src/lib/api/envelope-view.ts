@@ -58,6 +58,11 @@ export type ApiEnvelope = {
   pageCount: number;
   sentAt: string | null;
   signatureLevel: string;
+  /**
+   * Handed back by POST /api/v1/envelopes when the envelope is delivered
+   * embedded: nothing is emailed, so the caller carries these links.
+   */
+  signingLinks?: Array<{ email: string; name: string; signUrl: string }>;
   signers: ApiSigner[];
   status: EnvelopeStatus;
   title: string;
