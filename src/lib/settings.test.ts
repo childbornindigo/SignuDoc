@@ -83,6 +83,7 @@ test("a neutral install goes by the organization's name and links", () => {
     hosted: false,
     logoUrl: null,
     organizationName: "Acme Corp",
+    poweredByUrl: "https://northsideleasing.com",
     privacyUrl: "https://acme.com/privacy",
     productName: "Acme Corp",
     signupAvailable: true,

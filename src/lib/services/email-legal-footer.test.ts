@@ -13,6 +13,7 @@ const neutral: Branding = {
   hosted: false,
   logoUrl: null,
   organizationName: "Acme Corp",
+  poweredByUrl: "https://northsideleasing.com",
   privacyUrl: null,
   productName: "Acme Corp",
   signupAvailable: true,

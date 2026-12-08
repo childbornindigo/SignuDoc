@@ -10,9 +10,11 @@ import type { ResolvedSettings } from "./settings.ts";
 // pages. An install's own logo and color are not used there.
 
 export const SIGNUDOC_NAME = "SignuDoc";
-// The project's home is its repository. There is no SignuDoc-run site that
-// an install should send its visitors to, and no address there to write to.
-export const SIGNUDOC_URL = "https://github.com/NYLLON-SOFTWARE/SignuDoc";
+// WO-northside-dee-signudoc-webhook-and-branding (Dee 18:00): the footer's "Powered by SignuDoc" sent a renter to GitHub. The
+// attribution stays (SignuDoc is open source and that credit is theirs), but a renter who taps it should land on the company
+// they are actually renting from. Env-driven, so another install can send its own visitors elsewhere, defaulting to ours.
+export const SIGNUDOC_URL =
+  process.env.SIGNUDOC_URL?.trim() || "https://northsideleasing.com";
 
 /** Where the install's logo is served. Public: it is shown to signers. */
 export const BRAND_LOGO_PATH = "/api/brand/logo";
@@ -46,6 +48,11 @@ export type Branding = {
   /** The organization's name, when one has been set. */
   organizationName: string | null;
   privacyUrl: string | null;
+  /**
+   * Where the footer's "Powered by SignuDoc" points. The credit is the project's; the destination is the organization's, so a
+   * renter who taps it lands on the company they are renting from rather than a code repository (Dee 18:00).
+   */
+  poweredByUrl: string;
   /** The name shown in the header, in page titles and in emails. */
   productName: string;
   /** False when new accounts are not being accepted at all. */
@@ -61,6 +68,7 @@ export const HOSTED_BRANDING: Branding = {
   hosted: true,
   logoUrl: null,
   organizationName: null,
+  poweredByUrl: SIGNUDOC_URL,
   privacyUrl: "/privacy",
   productName: SIGNUDOC_NAME,
   signupAvailable: true,
@@ -93,6 +101,7 @@ export function buildBranding(settings: ResolvedSettings): Branding {
         ? null
         : buildBrandLogoPath(settings.logoVersion),
     organizationName,
+    poweredByUrl: SIGNUDOC_URL,
     privacyUrl: settings.privacyUrl,
     productName: organizationName ?? SIGNUDOC_NAME,
     signupAvailable,
