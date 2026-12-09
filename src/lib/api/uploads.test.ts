@@ -42,3 +42,31 @@ test("an upload id that is not ours does not name a file", () => {
   assert.equal(pendingUploadKeyFor(USER, "../../etc/passwd"), null);
   assert.equal(pendingUploadKeyFor(USER, "not-a-uuid"), null);
 });
+
+test("a Supabase install signs its own upload URL instead of asking Blob", async () => {
+  const asked: { key: string }[] = [];
+  const upload = await issueApiUpload(USER, {
+    driver: "supabase",
+    issueSupabaseUpload: async (input) => {
+      asked.push(input);
+
+      return { url: "https://project.supabase.co/storage/v1/object/upload/sign/signudoc/uploads/x.pdf?token=t" };
+    },
+    now: Date.UTC(2026, 10, 17, 12),
+  });
+
+  assert.equal(upload.method, "PUT");
+  assert.equal(upload.headers["content-type"], "application/pdf");
+  assert.match(upload.url, /^https:\/\/project\.supabase\.co\/storage\/v1\/object\/upload\/sign\//);
+  assert.equal(asked.length, 1);
+  assert.equal(asked[0].key, `uploads/${USER}/${upload.uploadId}.pdf`);
+  assert.equal(upload.expiresAt, "2026-11-17T12:10:00.000Z");
+});
+
+test("a local install still has no direct uploads", async () => {
+  const { supportsDirectUploads } = await import("../services/storage/driver.ts");
+
+  assert.equal(supportsDirectUploads({ STORAGE_DRIVER: "local" } as never), false);
+  assert.equal(supportsDirectUploads({ STORAGE_DRIVER: "supabase" } as never), true);
+  assert.equal(supportsDirectUploads({ STORAGE_DRIVER: "blob" } as never), true);
+});

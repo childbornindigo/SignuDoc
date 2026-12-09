@@ -151,4 +151,67 @@ export function createSupabaseStorageService({
   } satisfies StorageService;
 }
 
+/**
+ * A signed URL the browser PUTs one PDF straight to (WO-flex-dee-293). Same idea as the Blob branch of
+ * `issueApiUpload`: the API is capped at 4.5 MB per request, so anything larger goes around it. The token is minted
+ * with the service role key, scoped to one object in one bucket, and expires with the URL.
+ *
+ * Supabase answers `POST /storage/v1/object/upload/sign/<bucket>/<key>` with a relative `{url}`; it is returned
+ * absolute so the caller has one contract whichever driver issued it.
+ */
+export async function issueSupabaseUploadUrl({
+  env = process.env,
+  fetchImpl = fetch,
+  key,
+  ttlSeconds = 600,
+}: {
+  env?: EnvSource;
+  fetchImpl?: typeof fetch;
+  key: string;
+  ttlSeconds?: number;
+}): Promise<{ bucketName: string; expiresAt: string; key: string; url: string }> {
+  const baseUrl = (env.SUPABASE_URL ?? env.NEXT_PUBLIC_SUPABASE_URL ?? "").trim().replace(/\/+$/, "");
+  const serviceKey = (env.SUPABASE_SERVICE_ROLE_KEY ?? env.SUPABASE_SERVICE_KEY ?? "").trim();
+  const bucketName = (env.SUPABASE_STORAGE_BUCKET ?? DEFAULT_BUCKET).trim() || DEFAULT_BUCKET;
+
+  if (!baseUrl || !serviceKey) {
+    throw new ServiceConfigurationError("Supabase storage", ["SUPABASE_URL", "SUPABASE_SERVICE_ROLE_KEY"]);
+  }
+
+  const normalizedKey = normalizeStorageKey(key);
+  // The bucket is created on first use, exactly as the storage service does: signing into a bucket that does not exist
+  // would hand the caller a URL that fails on PUT. 400/409 with "already exists" is the idempotent answer.
+  const bucketRes = await fetchImpl(`${baseUrl}/storage/v1/bucket`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey, "content-type": "application/json" },
+    body: JSON.stringify({ id: bucketName, name: bucketName, public: false }),
+  });
+  if (!bucketRes.ok && bucketRes.status !== 409 && !/already exists/i.test((await bucketRes.text()).slice(0, 200))) {
+    throw new Error(`Supabase storage bucket "${bucketName}" could not be created: ${bucketRes.status}`);
+  }
+
+  const res = await fetchImpl(
+    `${baseUrl}/storage/v1/object/upload/sign/${encodeURIComponent(bucketName)}/${normalizedKey.split("/").map(encodeURIComponent).join("/")}`,
+    {
+      method: "POST",
+      headers: { Authorization: `Bearer ${serviceKey}`, apikey: serviceKey },
+    },
+  );
+  if (!res.ok) {
+    throw new Error(`Supabase signed upload URL failed for ${normalizedKey}: ${res.status} ${(await res.text()).slice(0, 200)}`);
+  }
+  const body = (await res.json().catch(() => ({}))) as { url?: unknown };
+  const relative = typeof body.url === "string" ? body.url : "";
+  if (!relative) {
+    throw new Error(`Supabase signed upload URL response carried no url for ${normalizedKey}`);
+  }
+
+  return {
+    bucketName,
+    expiresAt: new Date(Date.now() + ttlSeconds * 1000).toISOString(),
+    key: normalizedKey,
+    url: relative.startsWith("http") ? relative : `${baseUrl}/storage/v1${relative.startsWith("/") ? "" : "/"}${relative}`,
+  };
+}
+
 export type { StorageObjectRef };

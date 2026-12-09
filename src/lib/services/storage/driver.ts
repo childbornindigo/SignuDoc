@@ -44,5 +44,10 @@ export function resolveStorageDriver(
  * upload limit, so on Vercel Blob this is the only way a larger PDF gets in.
  */
 export function supportsDirectUploads(env: EnvSource = process.env): boolean {
-  return resolveStorageDriver(env) === "blob";
+  // WO-flex-dee-293: a Supabase-backed install can hand out a signed upload URL just like Blob can, so a PDF over
+  // the 4.5 MB function cap still reaches the app without passing through a function body. A local install cannot:
+  // it has no store to sign against, and keeps the 404 that says so.
+  const driver = resolveStorageDriver(env);
+
+  return driver === "blob" || driver === "supabase";
 }
