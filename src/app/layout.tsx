@@ -17,7 +17,12 @@ export const metadata: Metadata = {
   description:
     "Free e-signature software for small businesses. Upload, send, sign — no enterprise circus required.",
   icons: {
-    icon: "/icon.svg",
+    icon: [
+      { url: "/icon.png", type: "image/png", sizes: "512x512" },
+      { url: "/favicon.ico", sizes: "any" },
+    ],
+    apple: "/apple-icon.png",
+    shortcut: "/favicon.ico",
   },
 };
 
