@@ -20,6 +20,7 @@ import {
   countAnswerableFields,
   describeChoiceFieldProblem,
   findChoiceFieldProblem,
+  type SelectionRule,
 } from "./field-choices.ts";
 import { idSchema } from "./schemas/common.ts";
 import {
@@ -302,6 +303,8 @@ type FieldRow = {
   dateFormat: DateFormat | null;
   envelopeId: string;
   groupId: string | null;
+  selectionCount: number | null;
+  selectionRule: SelectionRule | null;
   height: number;
   id: string;
   imageKey: string | null;
@@ -1093,9 +1096,11 @@ export async function copyEnvelopeToDraft(
               updated_at,
               options,
               group_id,
-              date_format
+              date_format,
+              selection_rule,
+              selection_count
             ) VALUES (
-              $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULL, NULL, NULL, NULL, NULL, $12, $13, $14::jsonb, $15, $16
+              $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULL, NULL, NULL, NULL, NULL, $12, $13, $14::jsonb, $15, $16, $17, $18
             )
           `,
           [
@@ -1117,6 +1122,8 @@ export async function copyEnvelopeToDraft(
               : null,
             field.groupId ?? null,
             field.type === "date" ? (field.dateFormat ?? null) : null,
+            field.selectionRule ?? null,
+            field.selectionCount ?? null,
           ],
         );
       }
@@ -1173,6 +1180,8 @@ function mapFieldRow(row: FieldRow): PersistedFieldRecord {
     envelopeId: row.envelopeId,
     dateFormat: row.dateFormat ?? undefined,
     groupId: row.groupId ?? undefined,
+    selectionCount: row.selectionCount ?? undefined,
+    selectionRule: row.selectionRule ?? undefined,
     height: row.height,
     id: row.id,
     imageKey: row.imageKey,
@@ -1481,6 +1490,8 @@ async function listFieldsForEnvelopeIds(
         checked,
         options,
         group_id AS "groupId",
+        selection_rule AS "selectionRule",
+        selection_count AS "selectionCount",
         date_format AS "dateFormat",
         submitted_at AS "submittedAt",
         created_at AS "createdAt",
@@ -1660,12 +1671,15 @@ export async function findUnreadableDropdown(
   return null;
 }
 
-/** The fields with each group of radio buttons counted once. */
-function withRadioGroupsOnce(fields: readonly FieldRecord[]): FieldRecord[] {
+/** The fields with each group of radio buttons or checkboxes counted once. */
+function withGroupsOnce(fields: readonly FieldRecord[]): FieldRecord[] {
   const seenGroups = new Set<string>();
 
   return fields.filter((field) => {
-    if (field.type !== "radio" || !field.groupId) {
+    if (
+      (field.type !== "radio" && field.type !== "checkbox") ||
+      !field.groupId
+    ) {
       return true;
     }
 
@@ -2712,7 +2726,7 @@ export async function getReviewEnvelopeDataForUser(
     pageCount: envelope.pageCount,
     signers: signers.map((signer) => ({
       email: signer.email,
-      fieldSummaries: withRadioGroupsOnce(fieldsBySigner.get(signer.id) ?? [])
+      fieldSummaries: withGroupsOnce(fieldsBySigner.get(signer.id) ?? [])
         .sort(
           (left, right) =>
             FIELD_TYPE_SORT_ORDER[left.type] -
@@ -4620,9 +4634,11 @@ export async function replaceDraftEnvelopeFields(
             updated_at,
             options,
             group_id,
-            date_format
+            date_format,
+            selection_rule,
+            selection_count
           ) VALUES (
-            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULL, NULL, NULL, NULL, NULL, $12, $13, $14::jsonb, $15, $16
+            $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, NULL, NULL, NULL, NULL, NULL, $12, $13, $14::jsonb, $15, $16, $17, $18
           )
         `,
         [
@@ -4644,6 +4660,8 @@ export async function replaceDraftEnvelopeFields(
             : null,
           field.groupId ?? null,
           field.type === "date" ? (field.dateFormat ?? null) : null,
+          field.selectionRule ?? null,
+          field.selectionCount ?? null,
         ],
       );
     }

@@ -8,6 +8,125 @@ release says when it does.
 
 ## [Unreleased]
 
+## [0.9.9] - 2026-12-08
+
+Thai works from end to end, senders can group checkboxes with a rule, signers
+can upload a picture of their signature, and an install can send email
+through its own SMTP server or keep documents in Azure Blob Storage. Resend
+and Vercel Blob stay the defaults: the new drivers are used only when a
+deployer chooses them. Contributed by @newsonesnsd, @SWATPeaceKeeper,
+@Hug0x0 and @vojkny, from an idea by @brcvs. This release adds three database
+migrations: see the end of this entry.
+
+### Sending and signing
+
+- Checkboxes can be grouped, with a rule for how many of a group's boxes the
+  signer ticks: at least, at most or exactly a number of them, or all of
+  them. In the field editor, a checkbox's "Add a box to make a group" starts
+  one. The signing page shows each group's rule and keeps Finish off until it
+  is met, and signing checks it again on the server. The API takes the rule
+  as `selectionRule` and `selectionCount` on each box of a group. (PR #324 by
+  @Hug0x0, issue #318 by @brcvs.)
+- Signers can upload a photo or scan of their signature. The page turns the
+  paper transparent, crops to the ink, and applies it like a drawn signature.
+  (Contributed by @vojkny, #275.)
+- A signed-in account can keep one signature. It is set in Settings,
+  Signature, or by ticking "Remember this signature for next time" (off by
+  default) while signing a document sent to the account's confirmed address.
+  It is offered again only on signing pages opened while signed in to that
+  account, never from a signing link alone and never on an embedded page,
+  and it is deleted with the account. (Contributed by @vojkny, #275.)
+
+### Self-hosting options
+
+- Email can go through any SMTP server instead of Resend, for example your
+  own mail server, Microsoft 365 or Azure Communication Services. Set
+  `SMTP_HOST`, and `EMAIL_DRIVER=smtp` if `RESEND_API_KEY` is also set, since
+  Resend stays the driver otherwise. STARTTLS is required unless
+  `SMTP_SECURE=true`, and `EMAIL_FROM` fixes the sender. Completed copies too
+  big for the server's limit (`SMTP_MAX_MESSAGE_BYTES`, 10 MB by default) go
+  out as links. The password stays in the environment and is never stored in
+  the database. Nothing changes for existing installs. See "Send email through SMTP" in
+  docs/self-hosting.md. (PR #309 by @SWATPeaceKeeper.)
+- Documents can be kept in Azure Blob Storage with `STORAGE_DRIVER=azure`,
+  `AZURE_STORAGE_ACCOUNT_URL` and `AZURE_STORAGE_CONTAINER`. The app signs in
+  with Microsoft Entra ID (a managed identity, or `az login` locally), the
+  container stays private, and the Azure libraries load only when this driver
+  is chosen. It is never picked on its own, so Vercel Blob and local disk
+  installs are unchanged. See "Azure Blob Storage" in docs/self-hosting.md.
+  (PR #308 by @SWATPeaceKeeper.)
+
+### Fixed
+
+- The document seal works when the organization or product name is not Latin
+  (Thai, for example). The seal's certificate stored the name in an encoding
+  that keeps one byte per character, so the certificate could not be read and
+  every signer's last step failed with "Unable to record the approval"
+  (and "Łukasz" became "Aukasz"). A stored certificate that cannot be read is
+  replaced with a new one the next time a document is sealed, and the signer
+  name, reason and contact in the seal's signature field are written as proper
+  PDF text. (PR #327 by @newsonesnsd.)
+- Thai text is drawn correctly in finished PDFs, typed signatures, digital IDs
+  and the Certificate of Completion. Noto Sans Thai is bundled, and its tone
+  marks and vowels above and below the line are placed from the font's own
+  positioning rules, which the PDF library ignores (ที่, น้ำ and ปู่ were
+  overlapped or missing). Long words are cut between whole letters with their
+  marks, not between a letter and its mark. (PR #326 by @newsonesnsd.)
+- The same fonts now show Thai in the web pages, and a typed signature on
+  screen uses the font the PDF uses (Great Vibes, then Noto Sans, then Noto
+  Sans Thai). The pages get small WOFF2 copies of these fonts, and a browser
+  fetches one only when the text uses its letters. (PR #328 by @newsonesnsd.)
+- A failed test email in Settings shows the mail provider's reason again when
+  SignuDoc runs behind a reverse proxy such as Cloudflare. The failure was
+  answered with HTTP 502, which such a proxy replaces with its own error page,
+  so the page could only say "Something went wrong". It is now answered with
+  200, and the outcome is in the response as before. (PR #329 by
+  @newsonesnsd.)
+
+### Upgrading
+
+This release adds three non-breaking migrations:
+
+- `20261207120000_email_ready_via.sql` adds `app_settings.email_ready_via`,
+  which records what the last test email that got through was sent with
+  (null changes nothing for Resend).
+- `20261207130000_checkbox_groups.sql` adds `fields.selection_rule` and
+  `fields.selection_count` and lets checkboxes, not only radio buttons, have
+  a group.
+- `20261207200000_saved_signatures.sql` adds the `saved_signatures` table,
+  one row per account, deleted with the account.
+
+On Vercel the production build applies the migrations. On other hosts, run
+`npm run db:migrate` as on every deploy. The new environment variables
+(`EMAIL_DRIVER=smtp`, `SMTP_*`, `EMAIL_FROM`, `STORAGE_DRIVER=azure`,
+`AZURE_*`) are all optional and listed in `.env.example`.
+
+## [0.9.8] - 2026-12-06
+
+A sender who is also a signer can sign straight after sending, an
+administrator can let signers agree to electronic records at Finish, and a
+PDF that was digitally signed before upload keeps that signature. Contributed
+by @Hug0x0, @fortytwode and @thegoatofficial, from an idea by @angrinaldi.
+This release adds one database migration: see the end of this entry.
+
+### Sending and signing
+
+- When the sender is also a signer and every signer is in the same step of
+  the signing order, the review page offers "Sign now" right after sending.
+  It opens the same signing link that was emailed, so access codes, emailed
+  codes and the audit trail are exactly as when signing from the email, and
+  the invitation is still sent. "Later" goes to the envelope page as before.
+  Approvers, copy recipients, ordered envelopes, and sends through the API,
+  bulk send or embedded delivery are not offered it. (PR #317 by @Hug0x0,
+  issue #315 by @angrinaldi.)
+- An administrator can choose when signers agree to use electronic records
+  and signatures: before the document opens (the default, as before), or in
+  the Finish dialog after reading it. The Finish choice covers simple
+  signatures only; approvers, Part 11 envelopes and certificate signatures
+  still agree first. The signature is still refused until the agreement is
+  recorded. Under Settings, Organization, "When signers agree". Contributed
+  by @fortytwode (#310).
+
 ### Fixed
 
 - A PDF that was digitally signed before it was uploaded (by a bank, or by
@@ -20,7 +139,18 @@ release says when it does.
   with the signers' own certificates is the signed file as uploaded. The
   seal's signature field takes a name no other field has (Signature2 where
   Signature1 is taken). A signed file whose end cannot be read is finished
-  the old way, with a warning in the log.
+  the old way, with a warning in the log. (PR #319 by @thegoatofficial.)
+
+### Upgrading
+
+This release adds one non-breaking migration:
+
+- `20261205120000_consent_at_finish.sql` adds
+  `app_settings.consent_at_finish` (default false, so nothing changes until
+  an administrator chooses it).
+
+On Vercel the production build applies the migration. On other hosts, run
+`npm run db:migrate` as on every deploy. No new environment variables.
 
 ## [0.9.7] - 2026-12-04
 
@@ -1198,6 +1328,8 @@ checked against the real services:
 
 SignuDoc is software, not legal advice. See the README's legal disclaimer.
 
+[0.9.9]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.9
+[0.9.8]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.8
 [0.9.7]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.7
 [0.9.6]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.6
 [0.9.5]: https://github.com/NYLLON-SOFTWARE/SignuDoc/releases/tag/v0.9.5
