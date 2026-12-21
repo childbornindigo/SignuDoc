@@ -130,6 +130,8 @@ export const rejectedConfirmation = {
 };
 const compactFieldHeightThreshold = 0.045;
 const compactFieldWidthThreshold = 0.12;
+/** Room for one 7 px word, tail of the g included, inside a 1 px border. Taller boxes reach the clause printed above. */
+const compactFieldMinPixels = 10;
 
 function getSignerInitials(name: string): string {
   return getInitials(name, { max: 4 });
@@ -1994,13 +1996,26 @@ function CurrentSignerField({
   const showInlineLabel = shouldShowInlineFieldLabel(field);
 
   if (field.type === "signature" || field.type === "initials") {
+    const isCompactPrompt = !showInlineLabel && !signatureEntry?.value;
+    // On a phone a box can be 6 px tall, too short for a readable word. It
+    // keeps its bottom edge on the printed line and grows upward to fit one,
+    // so it does not cover the caption below the line.
+    const signatureFrame = showInlineLabel
+      ? frame
+      : {
+          bottom: `${(1 - field.y - field.height) * 100}%`,
+          height: `max(${field.height * 100}%, ${compactFieldMinPixels}px)`,
+          left: frame.left,
+          width: frame.width,
+        };
+
     return (
       <button
         aria-label={getSummaryLabel(field)}
-        className={`field-box absolute z-2 rounded-[0.375rem] border-2 border-(--accent) text-(--accent-ink) transition ${
+        className={`field-box absolute z-2 border-(--accent) text-(--accent-ink) transition ${
           showInlineLabel
-            ? "overflow-hidden"
-            : "before:absolute before:-inset-x-2 before:-inset-y-3 before:content-['']"
+            ? "overflow-hidden rounded-[0.375rem] border-2"
+            : "rounded-[0.1875rem] border sm:rounded-[0.375rem] sm:border-2 before:absolute before:-inset-x-2 before:-inset-y-3 before:content-['']"
         } ${
           signatureEntry?.value
             ? "bg-[rgb(var(--accent-rgb)/0.10)]"
@@ -2008,10 +2023,14 @@ function CurrentSignerField({
         }`}
         data-signing-field="true"
         onClick={onSignatureClick}
-        style={frame}
+        style={signatureFrame}
         type="button"
       >
-        <span className="pointer-events-none flex h-full w-full items-center justify-center overflow-hidden px-1 text-center">
+        <span
+          className={`pointer-events-none flex h-full w-full items-center justify-center overflow-hidden text-center ${
+            isCompactPrompt ? "" : "px-1"
+          }`}
+        >
           {signatureEntry?.inputMethod === "drawn" &&
           signatureEntry.imageDataUrl ? (
             <span className="relative block h-full w-full">
@@ -2037,8 +2056,13 @@ function CurrentSignerField({
             />
           ) : (
             <FittedFieldText
-              className="block max-w-full truncate px-1 font-bold"
+              className={
+                isCompactPrompt
+                  ? "block shrink-0 px-0.5 leading-none font-bold whitespace-nowrap"
+                  : "block max-w-full truncate px-1 font-bold"
+              }
               maxPixels={12}
+              minPixels={isCompactPrompt ? 7 : undefined}
               text={getCanvasFieldLabel(field)}
             />
           )}
