@@ -326,6 +326,12 @@ function isTypedAnswerField(field: SigningCurrentField): boolean {
 }
 
 function getSummaryLabel(field: SigningCurrentField) {
+  // The sender's words for this field ("Initial here: you agree to the $450
+  // cancellation fee ...") say what it is for; the bare type does not.
+  if (field.label?.trim()) {
+    return field.label;
+  }
+
   switch (field.type) {
     case "signature":
       return "Signature";
@@ -823,6 +829,18 @@ export function SigningLiveShell({
     invalidNumberCount === 0 &&
     tooLongFields.length === 0 &&
     checkboxGroupProblem === null;
+  // One field at a time, top of the document to the bottom: the signer is
+  // told which step they are on and what the next field is for, and can
+  // answer it from a full-size button instead of hunting for a small box.
+  const guidedFields = [...actionSummaryFields]
+    .filter((field) => getSignatureFieldType(field) !== null)
+    .sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x);
+  const nextGuidedIndex = guidedFields.findIndex(
+    (field) =>
+      !isFieldComplete(field, record.currentSignerFields, enteredValues),
+  );
+  const nextGuidedField =
+    nextGuidedIndex === -1 ? null : guidedFields[nextGuidedIndex]!;
   const isInvalidEntry = (field: SigningCurrentField) =>
     hasInvalidNumber(field, textValues) ||
     (isTypedAnswerField(field) && tooLongAnswers[field.id] !== undefined) ||
@@ -1361,6 +1379,34 @@ export function SigningLiveShell({
               </div>
             </div>
 
+            {nextGuidedField && !isApprover ? (
+              <div
+                className="notice notice-accent flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                data-guided-step
+                role="status"
+              >
+                <div className="min-w-0">
+                  <p className="section-eyebrow">
+                    {`Step ${nextGuidedIndex + 1} of ${guidedFields.length} · Page ${nextGuidedField.page}`}
+                  </p>
+                  <p className="mt-1 text-[0.9375rem] font-bold leading-6 text-(--fg)">
+                    {getFieldLabel(nextGuidedField)}
+                  </p>
+                </div>
+                <ShellButton
+                  className="w-full shrink-0 sm:w-auto"
+                  onClick={() => {
+                    setActivePage(nextGuidedField.page);
+                    handleSignatureFieldClick(nextGuidedField);
+                  }}
+                >
+                  {nextGuidedField.type === "initials"
+                    ? "Add your initials"
+                    : "Add your signature"}
+                </ShellButton>
+              </div>
+            ) : null}
+
             <div className="panel overflow-hidden rounded-[1.25rem]">
               <div
                 className={`relative overflow-auto p-3 sm:p-6 ${
@@ -1606,6 +1652,11 @@ export function SigningLiveShell({
             undefined
           }
           drawnSignatureVersion={drawnSignatureVersion}
+          fieldLabel={
+            record.currentSignerFields.find(
+              (field) => field.id === signatureModal.fieldId,
+            )?.label ?? null
+          }
           fieldType={signatureModal.type}
           onApply={(entry) => {
             setReusableSignatureEntries((current) => ({
@@ -1970,7 +2021,11 @@ function CurrentSignerField({
     return (
       <button
         aria-label={getSummaryLabel(field)}
-        className={`field-box absolute z-2 overflow-hidden rounded-[0.375rem] border-2 border-(--accent) text-(--accent-ink) transition ${
+        className={`field-box absolute z-2 rounded-[0.375rem] border-2 border-(--accent) text-(--accent-ink) transition ${
+          showInlineLabel
+            ? "overflow-hidden"
+            : "before:absolute before:-inset-x-2 before:-inset-y-3 before:content-['']"
+        } ${
           signatureEntry?.value
             ? "bg-[rgb(var(--accent-rgb)/0.10)]"
             : "bg-[rgb(var(--accent-rgb)/0.07)] hover:bg-[rgb(var(--accent-rgb)/0.16)]"
@@ -2309,6 +2364,7 @@ const signatureModeTabsPrimitives: SignatureModeTabsPrimitives = {
 function SignatureModal({
   existingEntry,
   drawnSignatureVersion,
+  fieldLabel = null,
   fieldType,
   onApply,
   onClearDrawnSignature,
@@ -2321,6 +2377,8 @@ function SignatureModal({
 }: {
   existingEntry?: SignatureEntry;
   drawnSignatureVersion: number;
+  /** What this field is for, in the sender's words, shown above the pad. */
+  fieldLabel?: string | null;
   fieldType: "initials" | "signature";
   onApply: (entry: SignatureEntry) => void;
   onClearDrawnSignature: () => void;
@@ -2455,7 +2513,7 @@ function SignatureModal({
 
   return (
     <DialogFrame
-      description="By signing, you agree that this electronic signature is the legal equivalent of your manual signature."
+      description={`${fieldLabel?.trim() ? `${fieldLabel.trim()} ` : ""}By signing, you agree that this electronic signature is the legal equivalent of your manual signature.`}
       title={
         fieldType === "initials" ? "Add your initials" : "Add your signature"
       }
