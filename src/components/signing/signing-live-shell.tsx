@@ -71,6 +71,10 @@ import {
   selectionBounds,
 } from "@/lib/field-choices";
 import { typedSignatureFontFamily } from "@/app/fonts";
+import {
+  getCanvasFieldLabel,
+  getEmptySignatureFieldPrompt,
+} from "@/lib/canvas-field-label";
 import { getInitials } from "@/lib/initials";
 import {
   SignatureImageError,
@@ -147,37 +151,6 @@ function shouldShowInlineFieldLabel(
     field.width >= compactFieldWidthThreshold &&
     field.height >= compactFieldHeightThreshold
   );
-}
-
-function getCanvasFieldLabel(
-  field: Pick<SigningCurrentField | SigningVisibleField, "label" | "type">,
-) {
-  if (field.label?.trim()) {
-    return field.label;
-  }
-
-  switch (field.type) {
-    case "signature":
-      return "Sign";
-    case "initials":
-      return "Initial";
-    case "date":
-      return "Date";
-    case "name":
-      return "Name";
-    case "text":
-      return "Text";
-    case "checkbox":
-      return "Checkbox";
-    case "number":
-      return "Number";
-    case "dropdown":
-      return "Choose";
-    case "radio":
-      return "Option";
-    default:
-      return "Field";
-  }
 }
 
 function getSignatureFieldType(
@@ -396,7 +369,10 @@ function getCompletionValue(
   },
 ) {
   if (field.type === "signature" || field.type === "initials") {
-    return signatureValues[field.id]?.value ?? "Tap to sign";
+    return (
+      signatureValues[field.id]?.value ??
+      getEmptySignatureFieldPrompt(field.type)
+    );
   }
 
   if (field.type === "name") {
