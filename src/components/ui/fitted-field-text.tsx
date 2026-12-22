@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
-import { fitFieldTextSize } from "@/lib/field-text-fit";
+import { fieldTextSize, fitFieldTextSize } from "@/lib/field-text-fit";
 
 let measuringContext: CanvasRenderingContext2D | null | undefined;
 
@@ -37,12 +37,15 @@ export function FittedFieldText({
   as = "span",
   className = "",
   maxPixels,
+  minPixels,
   style,
   text,
 }: {
   as?: "p" | "span";
   className?: string;
   maxPixels: number;
+  /** Keeps the text readable in a box shorter than one line of it. */
+  minPixels?: number;
   style?: CSSProperties;
   text: string;
 }) {
@@ -87,8 +90,12 @@ export function FittedFieldText({
 
   const fontSize =
     sizeByWidth === null
-      ? fitFieldTextSize(text, maxPixels)
-      : `min(${String(maxPixels)}px, 70cqh, ${sizeByWidth.toFixed(2)}px)`;
+      ? fitFieldTextSize(text, maxPixels, minPixels)
+      : fieldTextSize({
+          byWidth: `${sizeByWidth.toFixed(2)}px`,
+          maxPixels,
+          minPixels,
+        });
   const props = {
     className: `field-fit-text ${className}`,
     style: { ...style, fontSize },

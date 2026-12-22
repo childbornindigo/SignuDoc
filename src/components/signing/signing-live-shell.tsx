@@ -71,6 +71,10 @@ import {
   selectionBounds,
 } from "@/lib/field-choices";
 import { typedSignatureFontFamily } from "@/app/fonts";
+import {
+  getCanvasFieldLabel,
+  getEmptySignatureFieldPrompt,
+} from "@/lib/canvas-field-label";
 import { getInitials } from "@/lib/initials";
 import {
   SignatureImageError,
@@ -126,6 +130,8 @@ export const rejectedConfirmation = {
 };
 const compactFieldHeightThreshold = 0.045;
 const compactFieldWidthThreshold = 0.12;
+/** Room for one 7 px word, tail of the g included, inside a 1 px border. Taller boxes reach the clause printed above. */
+const compactFieldMinPixels = 10;
 
 function getSignerInitials(name: string): string {
   return getInitials(name, { max: 4 });
@@ -147,37 +153,6 @@ function shouldShowInlineFieldLabel(
     field.width >= compactFieldWidthThreshold &&
     field.height >= compactFieldHeightThreshold
   );
-}
-
-function getCanvasFieldLabel(
-  field: Pick<SigningCurrentField | SigningVisibleField, "label" | "type">,
-) {
-  if (field.label?.trim()) {
-    return field.label;
-  }
-
-  switch (field.type) {
-    case "signature":
-      return "Sign";
-    case "initials":
-      return "Initial";
-    case "date":
-      return "Date";
-    case "name":
-      return "Name";
-    case "text":
-      return "Text";
-    case "checkbox":
-      return "Checkbox";
-    case "number":
-      return "Number";
-    case "dropdown":
-      return "Choose";
-    case "radio":
-      return "Option";
-    default:
-      return "Field";
-  }
 }
 
 function getSignatureFieldType(
@@ -326,6 +301,12 @@ function isTypedAnswerField(field: SigningCurrentField): boolean {
 }
 
 function getSummaryLabel(field: SigningCurrentField) {
+  // The sender's words for this field ("Initial here: you agree to the $450
+  // cancellation fee ...") say what it is for; the bare type does not.
+  if (field.label?.trim()) {
+    return field.label;
+  }
+
   switch (field.type) {
     case "signature":
       return "Signature";
@@ -390,7 +371,10 @@ function getCompletionValue(
   },
 ) {
   if (field.type === "signature" || field.type === "initials") {
-    return signatureValues[field.id]?.value ?? "Tap to sign";
+    return (
+      signatureValues[field.id]?.value ??
+      getEmptySignatureFieldPrompt(field.type)
+    );
   }
 
   if (field.type === "name") {
@@ -823,6 +807,18 @@ export function SigningLiveShell({
     invalidNumberCount === 0 &&
     tooLongFields.length === 0 &&
     checkboxGroupProblem === null;
+  // One field at a time, top of the document to the bottom: the signer is
+  // told which step they are on and what the next field is for, and can
+  // answer it from a full-size button instead of hunting for a small box.
+  const guidedFields = [...actionSummaryFields]
+    .filter((field) => getSignatureFieldType(field) !== null)
+    .sort((a, b) => a.page - b.page || a.y - b.y || a.x - b.x);
+  const nextGuidedIndex = guidedFields.findIndex(
+    (field) =>
+      !isFieldComplete(field, record.currentSignerFields, enteredValues),
+  );
+  const nextGuidedField =
+    nextGuidedIndex === -1 ? null : guidedFields[nextGuidedIndex]!;
   const isInvalidEntry = (field: SigningCurrentField) =>
     hasInvalidNumber(field, textValues) ||
     (isTypedAnswerField(field) && tooLongAnswers[field.id] !== undefined) ||
@@ -1361,6 +1357,34 @@ export function SigningLiveShell({
               </div>
             </div>
 
+            {nextGuidedField && !isApprover ? (
+              <div
+                className="notice notice-accent flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"
+                data-guided-step
+                role="status"
+              >
+                <div className="min-w-0">
+                  <p className="section-eyebrow">
+                    {`Step ${nextGuidedIndex + 1} of ${guidedFields.length} · Page ${nextGuidedField.page}`}
+                  </p>
+                  <p className="mt-1 text-[0.9375rem] font-bold leading-6 text-(--fg)">
+                    {getFieldLabel(nextGuidedField)}
+                  </p>
+                </div>
+                <ShellButton
+                  className="w-full shrink-0 sm:w-auto"
+                  onClick={() => {
+                    setActivePage(nextGuidedField.page);
+                    handleSignatureFieldClick(nextGuidedField);
+                  }}
+                >
+                  {nextGuidedField.type === "initials"
+                    ? "Add your initials"
+                    : "Add your signature"}
+                </ShellButton>
+              </div>
+            ) : null}
+
             <div className="panel overflow-hidden rounded-[1.25rem]">
               <div
                 className={`relative overflow-auto p-3 sm:p-6 ${
@@ -1606,6 +1630,11 @@ export function SigningLiveShell({
             undefined
           }
           drawnSignatureVersion={drawnSignatureVersion}
+          fieldLabel={
+            record.currentSignerFields.find(
+              (field) => field.id === signatureModal.fieldId,
+            )?.label ?? null
+          }
           fieldType={signatureModal.type}
           onApply={(entry) => {
             setReusableSignatureEntries((current) => ({
@@ -1967,26 +1996,49 @@ function CurrentSignerField({
   const showInlineLabel = shouldShowInlineFieldLabel(field);
 
   if (field.type === "signature" || field.type === "initials") {
+    const isCompactPrompt = !showInlineLabel && !signatureEntry?.value;
+    // On a phone a box can be 6 px tall, too short for a readable word. It
+    // keeps its bottom edge on the printed line and grows upward to fit one,
+    // so it does not cover the caption below the line.
+    const signatureFrame = showInlineLabel
+      ? frame
+      : {
+          bottom: `${(1 - field.y - field.height) * 100}%`,
+          height: `max(${field.height * 100}%, ${compactFieldMinPixels}px)`,
+          left: frame.left,
+          width: frame.width,
+        };
+
     return (
       <button
         aria-label={getSummaryLabel(field)}
-        className={`field-box absolute z-2 overflow-hidden rounded-[0.375rem] border-2 border-(--accent) text-(--accent-ink) transition ${
+        className={`field-box absolute z-2 border-(--accent) text-(--accent-ink) transition ${
+          showInlineLabel
+            ? "overflow-hidden rounded-[0.375rem] border-2"
+            : "rounded-[0.1875rem] border sm:rounded-[0.375rem] sm:border-2 before:absolute before:-inset-x-2 before:-inset-y-3 before:content-['']"
+        } ${
           signatureEntry?.value
             ? "bg-[rgb(var(--accent-rgb)/0.10)]"
             : "bg-[rgb(var(--accent-rgb)/0.07)] hover:bg-[rgb(var(--accent-rgb)/0.16)]"
         }`}
         data-signing-field="true"
         onClick={onSignatureClick}
-        style={frame}
+        style={signatureFrame}
         type="button"
       >
-        <span className="pointer-events-none flex h-full w-full items-center justify-center overflow-hidden px-1 text-center">
+        <span
+          className={`pointer-events-none flex h-full w-full items-center justify-center overflow-hidden text-center ${
+            isCompactPrompt ? "" : "px-1"
+          }`}
+        >
           {signatureEntry?.inputMethod === "drawn" &&
           signatureEntry.imageDataUrl ? (
             <span className="relative block h-full w-full">
               <Image
                 alt={`${field.type === "initials" ? "Initials" : "Signature"} preview`}
-                className="object-contain p-1"
+                // 4 px of padding on each side leaves a 10 px phone box no
+                // height to draw in, so a small box has none there.
+                className={`object-contain ${showInlineLabel ? "p-1" : "sm:p-1"}`}
                 fill
                 src={signatureEntry.imageDataUrl}
                 unoptimized
@@ -2006,8 +2058,13 @@ function CurrentSignerField({
             />
           ) : (
             <FittedFieldText
-              className="block max-w-full truncate px-1 font-bold"
+              className={
+                isCompactPrompt
+                  ? "block shrink-0 px-0.5 leading-none font-bold whitespace-nowrap"
+                  : "block max-w-full truncate px-1 font-bold"
+              }
               maxPixels={12}
+              minPixels={isCompactPrompt ? 7 : undefined}
               text={getCanvasFieldLabel(field)}
             />
           )}
@@ -2309,6 +2366,7 @@ const signatureModeTabsPrimitives: SignatureModeTabsPrimitives = {
 function SignatureModal({
   existingEntry,
   drawnSignatureVersion,
+  fieldLabel = null,
   fieldType,
   onApply,
   onClearDrawnSignature,
@@ -2321,6 +2379,8 @@ function SignatureModal({
 }: {
   existingEntry?: SignatureEntry;
   drawnSignatureVersion: number;
+  /** What this field is for, in the sender's words, shown above the pad. */
+  fieldLabel?: string | null;
   fieldType: "initials" | "signature";
   onApply: (entry: SignatureEntry) => void;
   onClearDrawnSignature: () => void;
@@ -2455,7 +2515,7 @@ function SignatureModal({
 
   return (
     <DialogFrame
-      description="By signing, you agree that this electronic signature is the legal equivalent of your manual signature."
+      description={`${fieldLabel?.trim() ? `${fieldLabel.trim()} ` : ""}By signing, you agree that this electronic signature is the legal equivalent of your manual signature.`}
       title={
         fieldType === "initials" ? "Add your initials" : "Add your signature"
       }
