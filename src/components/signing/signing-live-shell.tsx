@@ -2036,7 +2036,9 @@ function CurrentSignerField({
             <span className="relative block h-full w-full">
               <Image
                 alt={`${field.type === "initials" ? "Initials" : "Signature"} preview`}
-                className="object-contain p-1"
+                // 4 px of padding on each side leaves a 10 px phone box no
+                // height to draw in, so a small box has none there.
+                className={`object-contain ${showInlineLabel ? "p-1" : "sm:p-1"}`}
                 fill
                 src={signatureEntry.imageDataUrl}
                 unoptimized
