@@ -626,7 +626,10 @@ export function buildOpenApiDocument(
               in: "path",
               name: "file",
               required: true,
-              schema: { enum: ["signed", "certificate"], type: "string" },
+              schema: {
+                enum: ["signed", "signed-so-far", "certificate"],
+                type: "string",
+              },
             },
           ],
           responses: {
@@ -636,7 +639,8 @@ export function buildOpenApiDocument(
             },
             ...errors,
           },
-          summary: "Download the signed PDF or the certificate of completion",
+          summary:
+            "Download the signed PDF, the PDF as signed so far, or the certificate of completion",
         },
       },
       "/envelopes/{id}/remind": {
