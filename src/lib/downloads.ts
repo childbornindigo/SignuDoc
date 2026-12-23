@@ -793,6 +793,100 @@ export async function getSenderEnvelopeDownload(
   return buildCertificateDownload(envelope, database, storageService);
 }
 
+/**
+ * The document as signed so far, for the sender while others are still to
+ * sign. Made on each read and never stored: the envelope, its final signed
+ * PDF and its certificate are untouched, and only people who have finished
+ * signing are on it.
+ */
+export async function getSenderSignedSoFarDownload(
+  userId: string,
+  envelopeId: string,
+  {
+    database = getDb(),
+  }: {
+    database?: DbExecutor;
+  } = {},
+): Promise<EnvelopeDownloadResult> {
+  const envelope = await getEnvelopeByIdForUser(userId, envelopeId, database);
+
+  if (!envelope) {
+    throw new DownloadAccessError("Envelope not found.", 404);
+  }
+
+  if (envelope.status !== "sent") {
+    throw new DownloadAccessError(
+      "The document as signed so far is available only while an envelope is out for signature.",
+      409,
+    );
+  }
+
+  // Signers before fields: whoever is signed here has their values saved.
+  const signers = await listSignersForEnvelope(envelope.id, database);
+  const signed = new Set(
+    signers
+      .filter(
+        (signer) => signer.role !== "approver" && signer.status === "signed",
+      )
+      .map((signer) => signer.id),
+  );
+
+  if (signed.size === 0) {
+    throw new DownloadAccessError("Nobody has signed this document yet.", 409);
+  }
+
+  const file = {
+    contentType: "application/pdf",
+    envelopeId: envelope.id,
+    fileName: `${sanitizeFileNameSegment(envelope.title) || `envelope-${envelope.id}`} - signed so far.pdf`,
+    fileType: "signed" as const,
+  };
+  // Signers using their own certificates sign revisions of the file itself.
+  const revision = await queryOne<{ key: string | null }>(
+    database,
+    `SELECT revision_key AS "key" FROM envelopes WHERE id = $1`,
+    [envelope.id],
+  );
+
+  if (revision?.key) {
+    return { ...file, key: revision.key };
+  }
+
+  const [auditEvents, fields, pages] = await Promise.all([
+    listAuditEventsForEnvelope(envelope.id, database),
+    listFieldsForEnvelope(envelope.id, database),
+    listPageSizesForEnvelope(envelope.id, database),
+  ]);
+
+  try {
+    const body = await renderFinalizedEnvelopePdf(
+      {
+        auditEvents,
+        completedAt: Math.floor(Date.now() / 1000),
+        envelope,
+        fields: fields.filter((field) => signed.has(field.signerId)),
+        pages,
+        signers,
+        sourcePdfKey: envelope.sourcePdfKey,
+      },
+      { storageService: createStorageService() },
+    );
+
+    return {
+      ...file,
+      body,
+      contentLength: body.length,
+      key: envelope.sourcePdfKey,
+    };
+  } catch (error) {
+    if (error instanceof StorageObjectNotFoundError) {
+      throw new DownloadAccessError("This file is no longer available.", 404);
+    }
+
+    throw error;
+  }
+}
+
 export async function getPublicEnvelopeDownloadForToken(
   token: string,
   {
