@@ -14,17 +14,17 @@ const plusJakartaSans = Plus_Jakarta_Sans({
 });
 
 export const metadata: Metadata = {
-  title: "SignuDoc",
+  title: "Indigo",
   description:
-    "Free e-signature software for small businesses. Upload, send, sign — no enterprise circus required.",
+    "Review and sign documents from Indigo.",
   icons: {
     icon: [
-      { url: "/icon.png?v=1217", type: "image/png", sizes: "512x512" },
-      { url: "/favicon-64.png?v=1217", type: "image/png", sizes: "64x64" },
-      { url: "/favicon.ico?v=1217", sizes: "any" },
+      { url: "/icon.png?v=indigo1", type: "image/png", sizes: "512x512" },
+      { url: "/favicon-64.png?v=indigo1", type: "image/png", sizes: "64x64" },
+      { url: "/favicon.ico?v=indigo1", sizes: "any" },
     ],
-    apple: "/apple-icon.png?v=1217",
-    shortcut: "/favicon.ico?v=1217",
+    apple: "/apple-icon.png?v=indigo1",
+    shortcut: "/favicon.ico?v=indigo1",
   },
 };
 

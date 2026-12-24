@@ -10,11 +10,11 @@ import type { ResolvedSettings } from "./settings.ts";
 // pages. An install's own logo and color are not used there.
 
 export const SIGNUDOC_NAME = "SignuDoc";
-// WO-northside-dee-signudoc-webhook-and-branding (Dee 18:00): the footer's "Powered by SignuDoc" sent a renter to GitHub. The
+// Footer credit: the footer's "Powered by SignuDoc" sent a renter to GitHub. The
 // attribution stays (SignuDoc is open source and that credit is theirs), but a renter who taps it should land on the company
 // they are actually renting from. Env-driven, so another install can send its own visitors elsewhere, defaulting to ours.
 export const SIGNUDOC_URL =
-  process.env.SIGNUDOC_URL?.trim() || "https://northsideleasing.com";
+  process.env.SIGNUDOC_URL?.trim() || "https://tryindigo.ai";
 
 /** Where the install's logo is served. Public: it is shown to signers. */
 export const BRAND_LOGO_PATH = "/api/brand/logo";
