@@ -2322,6 +2322,10 @@ function describeEventEvidence(event: AuditEventRecord): string[] {
     details.push(describeSignerCorrectedEvent(metadata));
   }
 
+  if (event.event === "voided" && metadata.signersEmailed === false) {
+    details.push("no email was sent to the signers");
+  }
+
   if (event.event === "verified" && typeof metadata.method === "string") {
     details.push(
       `passed: ${AUTHENTICATION_LABELS[metadata.method] ?? metadata.method}`,

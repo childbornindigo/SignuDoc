@@ -745,6 +745,12 @@ export function buildOpenApiDocument(
               "application/json": {
                 schema: {
                   properties: {
+                    notify: {
+                      default: true,
+                      description:
+                        "False voids without emailing the signers. The audit trail records that no email was sent.",
+                      type: "boolean",
+                    },
                     reason: { maxLength: 1000, type: ["string", "null"] },
                   },
                   type: "object",

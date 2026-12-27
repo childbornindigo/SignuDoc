@@ -339,3 +339,37 @@ test("voiding with no email provider is refused as a setup state and leaves the 
   assert.equal(finalState.rows[0]?.status, "voided");
   assert.equal(finalState.rows[0]?.voided_at, voided.voidedAt);
 });
+
+test("voiding with notify false emails nobody and records that on the audit trail", async () => {
+  const envelope = await createSentEnvelope([
+    { status: "signed" },
+    { status: "notified" },
+  ]);
+
+  await voidSentEnvelope(
+    envelope.userId,
+    envelope.envelopeId,
+    {
+      notify: false,
+      senderEmail: "sam@example.test",
+      senderName: "Sam Sender",
+    },
+    { database },
+  );
+
+  const notices = await capturedVoidNotices();
+  const events = await listAuditEventsForEnvelope(
+    envelope.envelopeId,
+    database,
+  );
+
+  for (const signer of envelope.signers) {
+    assert.equal(noticesTo(notices, signer.email).length, 0);
+  }
+
+  assert.equal(events.filter((e) => e.event === "email_sent").length, 0);
+  assert.equal(
+    events.find((e) => e.event === "voided")?.metadata?.signersEmailed,
+    false,
+  );
+});

@@ -10,8 +10,8 @@ type Context = { params: Promise<{ id: string }> };
 // cut short, so the audit trail has the reason exactly as it was sent.
 const MAX_REASON_LENGTH = 1000;
 
-// Voids an envelope that is out for signature. The signers are told, and
-// nobody can sign it any more.
+// Voids an envelope that is out for signature. Nobody can sign it any more.
+// The signers are emailed, unless the body says "notify": false.
 export async function POST(request: Request, context: Context) {
   const { id } = await context.params;
 
@@ -65,8 +65,21 @@ export async function POST(request: Request, context: Context) {
         );
       }
 
+      const notify = (body as { notify?: unknown }).notify;
+
+      // Anything but true or false is refused, so a mistyped value never
+      // emails a signer the caller meant to leave alone.
+      if (notify !== undefined && typeof notify !== "boolean") {
+        return apiError(
+          400,
+          "invalid_request",
+          "notify must be true or false.",
+        );
+      }
+
       await voidSentEnvelope(actor.userId, id, {
         ipAddress: actor.ipAddress,
+        notify: notify ?? true,
         reason: reason ?? null,
         senderEmail: actor.email,
         senderName: actor.name.trim() ? actor.name : actor.email,

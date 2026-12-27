@@ -204,6 +204,8 @@ type SendDraftEnvelopeInput = {
 
 type VoidEnvelopeInput = {
   ipAddress?: string | null;
+  /** False voids without emailing the signers. Left out, they are told. */
+  notify?: boolean;
   /** Why it is voided. Required for a Part 11 envelope. */
   reason?: string | null;
   senderEmail: string;
@@ -1942,10 +1944,15 @@ export function buildTimelineDescription(event: AuditEventRecord): string {
         : "Email accepted for delivery";
     case "completed":
       return "Final signed PDF and certificate generated";
-    case "voided":
-      return declineReason
+    case "voided": {
+      const voided = declineReason
         ? `Envelope voided by sender — ${declineReason}`
         : "Envelope voided by sender";
+
+      return event.metadata?.signersEmailed === false
+        ? `${voided} (no email was sent to the signers)`
+        : voided;
+    }
     case "reauthentication_failed":
       return `Wrong password given while signing for ${targetLabel}`;
     case "deadline_changed":
@@ -4212,8 +4219,10 @@ async function voidSentEnvelopeOnce(
     (signer) => signer.status === "notified" || signer.status === "signed",
   );
   const voidedAt = Math.floor(Date.now() / 1000);
+  // The sender who tells the signers some other way asks for no email.
+  const notify = input.notify !== false;
   const emailService =
-    invitedSigners.length > 0
+    notify && invitedSigners.length > 0
       ? (givenEmailService ?? createEmailServiceForSending())
       : null;
   const storageService = givenStorageService ?? createStorageService();
@@ -4235,7 +4244,7 @@ async function voidSentEnvelopeOnce(
     id: randomUUID(),
     ipAddress: input.ipAddress ?? null,
     metadata:
-      currentSigner || reason
+      currentSigner || reason || !notify
         ? {
             ...(currentSigner
               ? {
@@ -4246,6 +4255,7 @@ async function voidSentEnvelopeOnce(
                 }
               : {}),
             ...(reason ? { reason } : {}),
+            ...(notify ? {} : { signersEmailed: false }),
           }
         : null,
     userAgent: input.userAgent ?? null,

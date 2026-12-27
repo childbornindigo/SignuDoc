@@ -8,6 +8,12 @@ release says when it does.
 
 ## [Unreleased]
 
+### Added
+
+- `POST /api/v1/envelopes/{id}/void` takes an optional `"notify": false` to
+  void without emailing the signers. The audit trail records that no email was
+  sent. Left out, the signers are emailed as before.
+
 ## [0.9.9] - 2026-12-08
 
 Thai works from end to end, senders can group checkboxes with a rule, signers

@@ -10,7 +10,11 @@ import { PDFDocument } from "pdf-lib";
 import type { Pool, PoolClient, QueryResult } from "pg";
 
 import { replaceDbPoolForTests } from "./db/connection.ts";
-import { EnvelopeMutationError, voidSentEnvelope } from "./envelopes.ts";
+import {
+  buildTimelineDescription,
+  EnvelopeMutationError,
+  voidSentEnvelope,
+} from "./envelopes.ts";
 import { EMAIL_NOT_CONNECTED_MESSAGE } from "./services/email.ts";
 import { resetSealIdentityCache } from "./services/seal-identity.ts";
 import type { StorageService } from "./services/storage.ts";
@@ -670,4 +674,98 @@ test("voiding still validates envelope state and Part 11 reason before checking 
         error instanceof EnvelopeMutationError && error.statusCode === 400,
     );
   });
+});
+
+async function voidWithChoice(notify: boolean | undefined) {
+  const fixture = makeFixture({
+    signerStatuses: ["signed", "notified", "pending"],
+  });
+  const db = createFakeDb(fixture);
+  const storage = createFakeStorage();
+  const captureDir = path.join(workDir, `outbox-${randomUUID()}`);
+
+  storage.objects.set(fixture.envelope.sourcePdfKey, sourcePdfBytes);
+  replacedPool = replaceDbPoolForTests(db.pool) ?? replacedPool;
+
+  await withEmailEnv(
+    { EMAIL_CAPTURE_DIR: captureDir, EMAIL_DRIVER: "capture" },
+    () =>
+      voidSentEnvelope(
+        fixture.envelope.userId,
+        fixture.envelope.id,
+        {
+          ...(notify === undefined ? {} : { notify }),
+          senderEmail: "sam@example.test",
+          senderName: "Sam Sender",
+        },
+        { database: db.pool, storageService: storage.service },
+      ),
+  );
+
+  const captured = await readdir(captureDir).catch(() => [] as string[]);
+  const voided = db.auditEvents.find((event) => event.event === "voided");
+
+  assert.ok(voided);
+
+  return {
+    db,
+    mails: captured.filter((file) => file.endsWith(".json")).length,
+    voided,
+  };
+}
+
+function timelineOf(voided: AuditRow) {
+  return buildTimelineDescription({
+    ...voided,
+    actorType: "sender",
+    event: "voided",
+  });
+}
+
+test("voiding with notify false sends no email and the audit trail says so", async () => {
+  const { db, mails, voided } = await voidWithChoice(false);
+
+  assert.equal(mails, 0);
+  assert.equal(
+    db.auditEvents.filter((event) => event.event === "email_sent").length,
+    0,
+  );
+  assert.equal(db.getEnvelope()?.status, "voided");
+  assert.equal(db.getSigners()[1]?.signingTokenHash, null);
+  assert.equal(voided.metadata?.signersEmailed, false);
+  assert.match(timelineOf(voided), /no email was sent/);
+});
+
+for (const notify of [undefined, true]) {
+  test(`voiding with notify ${String(notify)} emails the invited signers as before`, async () => {
+    const { mails, voided } = await voidWithChoice(notify);
+
+    assert.equal(mails, 2);
+    assert.equal(voided.metadata?.signersEmailed, undefined);
+    assert.doesNotMatch(timelineOf(voided), /no email/);
+  });
+}
+
+test("voiding with notify false does not need email to be set up", async () => {
+  const fixture = makeFixture({ signerStatuses: ["notified"] });
+  const db = createFakeDb(fixture);
+  const storage = createFakeStorage();
+
+  storage.objects.set(fixture.envelope.sourcePdfKey, sourcePdfBytes);
+  replacedPool = replaceDbPoolForTests(db.pool) ?? replacedPool;
+
+  await withEmailEnv({}, () =>
+    voidSentEnvelope(
+      fixture.envelope.userId,
+      fixture.envelope.id,
+      {
+        notify: false,
+        senderEmail: "sam@example.test",
+        senderName: "Sam Sender",
+      },
+      { database: db.pool, storageService: storage.service },
+    ),
+  );
+
+  assert.equal(db.getEnvelope()?.status, "voided");
 });
