@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { ReviewShell } from "@/components/envelopes/review-shell";
 import { getAuthSession } from "@/lib/auth/server";
 import { getDb } from "@/lib/db/connection";
+import { listSignerPhones } from "@/lib/signer-text";
 import { getReviewEnvelopeDataForUser } from "@/lib/envelopes";
 
 type ReviewPageProps = {
@@ -16,6 +17,7 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
   let reviewRecord: Awaited<ReturnType<typeof getReviewEnvelopeDataForUser>> =
     null;
   let initialState: "error" | undefined;
+  let phones: Record<string, string> = {};
 
   try {
     const session = await getAuthSession();
@@ -24,6 +26,9 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
     reviewRecord = session
       ? await getReviewEnvelopeDataForUser(session.user.id, id, database)
       : null;
+    phones = session
+      ? await listSignerPhones(session.user.id, id, database)
+      : {};
   } catch {
     initialState = "error";
   }
@@ -43,6 +48,7 @@ export default async function ReviewPage({ params }: ReviewPageProps) {
       envelopeId={id}
       initialState={initialState}
       key={id}
+      phones={phones}
       record={reviewRecord ?? undefined}
     />
   );

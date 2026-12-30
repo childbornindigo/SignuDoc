@@ -1,5 +1,6 @@
 "use client";
 
+import { SignerText } from "@/components/envelopes/signer-text";
 import {
   CheckIcon,
   ClockIcon,
@@ -70,6 +71,7 @@ type EnvelopeDetailShellProps = {
   ownerLabel?: string;
   /** The dashboard view to go back to from someone else's envelope. */
   ownerListView?: "all" | "team";
+  phones?: Record<string, string>;
   record?: EnvelopeDetailData;
   scheduledDeletion?: EnvelopeDeletionNotice;
 };
@@ -167,6 +169,7 @@ export function EnvelopeDetailShell({
   initialState,
   ownerLabel,
   ownerListView = "all",
+  phones,
   record,
   scheduledDeletion,
 }: EnvelopeDetailShellProps) {
@@ -1017,6 +1020,17 @@ export function EnvelopeDetailShell({
                       <p className="mt-2 text-sm leading-6 text-(--secondary)">
                         {signer.metaLabel}
                       </p>
+                      {isOwnEnvelope &&
+                      signer.role !== "approver" &&
+                      (activeRecord.status === "draft" ||
+                        activeRecord.status === "sent") ? (
+                        <SignerText
+                          canSend={signer.status === "waiting"}
+                          envelopeId={envelopeId}
+                          initialPhone={phones?.[signer.id]}
+                          signerId={signer.id}
+                        />
+                      ) : null}
                     </div>
                   </div>
                 </li>

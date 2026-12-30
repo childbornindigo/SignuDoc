@@ -5,6 +5,7 @@ import {
 import { isAdminUser } from "@/lib/auth/admin";
 import { getAuthSession } from "@/lib/auth/server";
 import { getDb } from "@/lib/db/connection";
+import { listSignerPhones } from "@/lib/signer-text";
 import {
   formatEnvelopeOwner,
   resolveEnvelopeViewerAccess,
@@ -28,6 +29,7 @@ export default async function EnvelopeDetailPage({
   let initialState: "error" | "not-found" | undefined;
   let canDeleteFinished = false;
   let ownerLabel: string | undefined;
+  let phones: Record<string, string> = {};
   let ownerListView: "all" | "team" = "all";
   let scheduledDeletion: EnvelopeDeletionNotice | undefined;
 
@@ -45,6 +47,9 @@ export default async function EnvelopeDetailPage({
     ownerLabel =
       access && !access.viewerIsOwner ? formatEnvelopeOwner(access) : undefined;
     // Only an administrator may delete a finished envelope.
+    phones = session
+      ? await listSignerPhones(session.user.id, id, getDb())
+      : {};
     canDeleteFinished =
       detailRecord !== null &&
       session !== null &&
@@ -77,6 +82,7 @@ export default async function EnvelopeDetailPage({
       key={id}
       ownerLabel={ownerLabel}
       ownerListView={ownerListView}
+      phones={phones}
       record={detailRecord ?? undefined}
       scheduledDeletion={scheduledDeletion}
     />

@@ -1,5 +1,6 @@
 "use client";
 
+import { SignerText } from "@/components/envelopes/signer-text";
 import { useEffect, useRef, useState } from "react";
 
 import { DocumentThumbnail } from "@/components/shared/document-thumbnail";
@@ -34,6 +35,7 @@ const defaultSendErrorMessage = "Failed to send. Please try again.";
 type ReviewShellProps = {
   envelopeId: string;
   initialState?: "error";
+  phones?: Record<string, string>;
   record?: ReviewEnvelopeData;
 };
 
@@ -91,6 +93,7 @@ function buildSuccessMessage(firstSignerName: string) {
 }
 
 export function ReviewShell({
+  phones,
   envelopeId,
   initialState,
   record,
@@ -392,6 +395,12 @@ export function ReviewShell({
                             {formatSignerFieldSummary(signer.fieldSummaries)}
                           </p>
                         )}
+                        <SignerText
+                          canSend={false}
+                          envelopeId={envelopeId}
+                          initialPhone={phones?.[signer.id]}
+                          signerId={signer.id}
+                        />
                       </div>
                     </div>
                   </li>

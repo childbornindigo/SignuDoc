@@ -1,0 +1,75 @@
+"use client";
+
+import { useState } from "react";
+
+export function SignerText(props: {
+  canSend: boolean;
+  envelopeId: string;
+  initialPhone?: string;
+  signerId: string;
+}) {
+  const [phone, setPhone] = useState(props.initialPhone ?? "");
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function post(send: boolean) {
+    setBusy(true);
+    setStatus("");
+
+    try {
+      const response = await fetch(
+        `/api/envelopes/${encodeURIComponent(props.envelopeId)}/signers/${encodeURIComponent(props.signerId)}/text`,
+        {
+          body: JSON.stringify({ phone, send }),
+          headers: { "content-type": "application/json" },
+          method: "POST",
+        },
+      );
+      const payload = (await response.json().catch(() => null)) as {
+        error?: string;
+      } | null;
+
+      setStatus(
+        response.ok
+          ? send
+            ? "Text sent."
+            : "Number saved."
+          : (payload?.error ?? "That did not work. Try again."),
+      );
+    } catch {
+      setStatus("That did not work. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <input
+        aria-label="Phone number"
+        className="input min-w-0 flex-1"
+        inputMode="tel"
+        onBlur={() => {
+          if (phone !== (props.initialPhone ?? "")) void post(false);
+        }}
+        onChange={(event) => setPhone(event.target.value)}
+        placeholder="Phone number"
+        type="tel"
+        value={phone}
+      />
+      <button
+        className="btn-quiet"
+        disabled={busy || !props.canSend || phone.trim() === ""}
+        onClick={() => void post(true)}
+        type="button"
+      >
+        Send by text
+      </button>
+      {status ? (
+        <p className="w-full text-sm text-(--secondary)" role="status">
+          {status}
+        </p>
+      ) : null}
+    </div>
+  );
+}
