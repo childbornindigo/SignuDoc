@@ -2173,6 +2173,11 @@ export function wentByText(
     if (event.event === "reminded_manual" || event.event === "reminded_auto") {
       byText = event.metadata?.channel === "sms";
     }
+
+    // A correction emails a new link. Text envelopes refuse corrections.
+    if (event.event === "signer_corrected") {
+      byText = false;
+    }
   }
 
   return byText;

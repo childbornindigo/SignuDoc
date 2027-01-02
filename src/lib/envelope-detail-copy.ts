@@ -110,6 +110,8 @@ export function showsPhoneBox(input: {
 }): boolean {
   return (
     input.isOwnEnvelope &&
+    // Embedded links are handed out by the other app.
+    input.delivery !== "embedded" &&
     // By text there is no reminder, so an approver needs the button too.
     (input.role !== "approver" ||
       input.delivery === "text" ||

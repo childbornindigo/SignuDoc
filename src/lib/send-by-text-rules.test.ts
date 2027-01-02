@@ -30,6 +30,14 @@ test("an approver on a text or draft envelope has the number box", () => {
   }
 
   assert.equal(
+    showsPhoneBox({
+      delivery: "embedded",
+      isOwnEnvelope: true,
+      status: "sent",
+    }),
+    false,
+  );
+  assert.equal(
     showsPhoneBox({ ...approver, delivery: "email", status: "sent" }),
     false,
   );
@@ -59,6 +67,18 @@ test("the certificate names the way the latest link went", () => {
         ["sent"],
         ["reminded_manual", text],
         ["reminded_manual"],
+        ["signed"],
+      ),
+    ),
+    false,
+  );
+  // A correction replaces the texted link with an emailed one.
+  assert.equal(
+    byText(
+      events(
+        ["sent"],
+        ["reminded_manual", text],
+        ["signer_corrected"],
         ["signed"],
       ),
     ),
