@@ -214,6 +214,7 @@ async function getEnvelopeById(
         user_id AS "userId",
         title,
         status,
+        delivery,
         source_pdf_key AS "sourcePdfKey",
         source_pdf_filename AS "sourcePdfFilename",
         source_pdf_size_bytes AS "sourcePdfSizeBytes",

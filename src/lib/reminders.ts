@@ -51,7 +51,7 @@ import {
 import { escapeHtml } from "./utils/html.ts";
 
 type ReminderEnvelopeRow = {
-  delivery: "email" | "embedded";
+  delivery: "email" | "embedded" | "text";
   expiresAt: number | null;
   id: string;
   ownerEmail: string;
@@ -426,6 +426,13 @@ async function persistReminder(
     // Checked again under the lock: the envelope may have been sent for
     // another app to sign since the early check, and a reminder would
     // retire the link that app holds.
+    if (persistedEnvelope.delivery === "text") {
+      throw new ReminderMutationError(
+        "This envelope was sent by text. Use Send by text next to the signer.",
+        409,
+      );
+    }
+
     if (persistedEnvelope.delivery === "embedded") {
       throw new ReminderMutationError(
         "This envelope is signed in another app, so SignuDoc does not email its signers.",

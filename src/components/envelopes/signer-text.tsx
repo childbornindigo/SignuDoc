@@ -4,6 +4,8 @@ import { useState } from "react";
 
 export function SignerText(props: {
   canSend: boolean;
+  /** A draft only saves the number: the whole envelope is sent at once. */
+  numberOnly?: boolean;
   envelopeId: string;
   initialPhone?: string;
   signerId: string;
@@ -47,24 +49,26 @@ export function SignerText(props: {
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <input
         aria-label="Phone number"
-        className="input min-w-0 flex-1"
+        className="field-input min-w-0 flex-1"
         inputMode="tel"
         onBlur={() => {
           if (phone !== (props.initialPhone ?? "")) void post(false);
         }}
         onChange={(event) => setPhone(event.target.value)}
-        placeholder="Phone number"
+        placeholder="Mobile number"
         type="tel"
         value={phone}
       />
-      <button
-        className="btn-quiet"
-        disabled={busy || !props.canSend || phone.trim() === ""}
-        onClick={() => void post(true)}
-        type="button"
-      >
-        Send by text
-      </button>
+      {props.numberOnly ? null : (
+        <button
+          className="btn-quiet"
+          disabled={busy || !props.canSend || phone.trim() === ""}
+          onClick={() => void post(true)}
+          type="button"
+        >
+          Send by text
+        </button>
+      )}
       {status ? (
         <p className="w-full text-sm text-(--secondary)" role="status">
           {status}

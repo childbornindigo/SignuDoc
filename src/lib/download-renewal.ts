@@ -4,6 +4,8 @@ import {
   type RenewedDownloadLinks,
 } from "./downloads.ts";
 import { getBranding } from "./settings.ts";
+import { type SmsSender, createSmsSender } from "./services/sms.ts";
+import { readEnvelopePhones } from "./signer-text.ts";
 import { recordEmailSent } from "./services/audit.ts";
 import { createEmailService, type EmailService } from "./services/email.ts";
 import { withUserEmailLegalFooter } from "./services/email-legal-footer.ts";
@@ -17,14 +19,39 @@ export async function sendFreshDownloadLinks(
   token: string,
   {
     database = getDb(),
-    emailService = createEmailService(),
-  }: { database?: DbExecutor; emailService?: EmailService } = {},
+    emailService,
+    smsSender = createSmsSender(),
+  }: {
+    database?: DbExecutor;
+    emailService?: EmailService;
+    smsSender?: SmsSender | null;
+  } = {},
 ): Promise<RenewedDownloadLinks> {
   const branding = await getBranding();
 
-  return renewRecipientDownloadLinks(token, {
+  // Set when the new link went by text instead of email.
+  let textedTo: string | null = null;
+  const renewed = await renewRecipientDownloadLinks(token, {
     database,
     async sendLinks({ envelope, evidenceUrl, signedUrl, signer }) {
+      if (envelope.delivery === "text") {
+        const phone = (await readEnvelopePhones(envelope.id, database)).get(
+          signer.id!,
+        );
+
+        if (!smsSender || !phone) {
+          throw new Error("Texting is not connected yet.");
+        }
+
+        await smsSender.send({
+          message: `New link for "${envelope.title}" (works ${String(TTL_DAYS)} days): ${signedUrl ?? evidenceUrl}`,
+          to: phone,
+        });
+        textedTo = `the number ending ${phone.slice(-4)}`;
+
+        return;
+      }
+
       const subject = `New download links for "${envelope.title}"`;
       const textBody = [
         `Hi ${signer.name},`,
@@ -47,7 +74,7 @@ export async function sendFreshDownloadLinks(
         "<p>Download and keep the files: they are your copy of the record.</p>",
       ].join("");
       const body = withUserEmailLegalFooter({ htmlBody, textBody }, branding);
-      const delivery = await emailService.send({
+      const delivery = await (emailService ?? createEmailService()).send({
         htmlBody: body.htmlBody,
         subject,
         template: "download_links",
@@ -67,4 +94,6 @@ export async function sendFreshDownloadLinks(
       );
     },
   });
+
+  return textedTo ? { ...renewed, maskedEmail: textedTo } : renewed;
 }

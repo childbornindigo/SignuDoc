@@ -50,6 +50,7 @@ export async function POST(request: Request, context: Context) {
             envelopeId: id,
             phone: body.phone,
             senderEmail: session.user.email,
+            senderName: session.user.name?.trim() || session.user.email,
             signerId,
             userId: session.user.id,
           },

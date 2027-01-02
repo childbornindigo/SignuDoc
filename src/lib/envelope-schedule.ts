@@ -55,7 +55,7 @@ type ScheduleRun = {
 };
 
 export type ExpiredEnvelopeRow = {
-  delivery: "email" | "embedded";
+  delivery: "email" | "embedded" | "text";
   expiresAt: number;
   id: string;
   ownerEmail: string;

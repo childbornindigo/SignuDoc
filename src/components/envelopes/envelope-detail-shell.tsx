@@ -694,13 +694,15 @@ export function EnvelopeDetailShell({
                 >
                   Void envelope
                 </ShellButton>
-                <ShellButton
-                  disabled={!activeSigner || reminderLimited}
-                  loading={isSendingReminder}
-                  onClick={handleSendReminder}
-                >
-                  Send reminder
-                </ShellButton>
+                {record.delivery === "text" ? null : (
+                  <ShellButton
+                    disabled={!activeSigner || reminderLimited}
+                    loading={isSendingReminder}
+                    onClick={handleSendReminder}
+                  >
+                    Send reminder
+                  </ShellButton>
+                )}
               </>
             ) : null}
 
@@ -995,6 +997,7 @@ export function EnvelopeDetailShell({
                           {isOwnEnvelope &&
                           activeRecord.status === "sent" &&
                           !record.part11 &&
+                          record.delivery !== "text" &&
                           (signer.status === "waiting" ||
                             signer.status === "pending") ? (
                             <button
@@ -1023,9 +1026,15 @@ export function EnvelopeDetailShell({
                       {isOwnEnvelope &&
                       signer.role !== "approver" &&
                       (activeRecord.status === "draft" ||
-                        activeRecord.status === "sent") ? (
+                        activeRecord.status === "sent" ||
+                        (activeRecord.status === "completed" &&
+                          record.delivery === "text")) ? (
                         <SignerText
-                          canSend={signer.status === "waiting"}
+                          canSend={
+                            signer.status === "waiting" ||
+                            activeRecord.status === "completed"
+                          }
+                          numberOnly={activeRecord.status === "draft"}
                           envelopeId={envelopeId}
                           initialPhone={phones?.[signer.id]}
                           signerId={signer.id}

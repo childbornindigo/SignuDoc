@@ -91,6 +91,8 @@ import {
 import { findSignersSharingEmailOrNone } from "./signers-sharing-email.ts";
 import { readEmbedEvidence } from "./embedding.ts";
 import { issueSigningLink } from "./services/signing-links.ts";
+import { type SmsSender, createSmsSender } from "./services/sms.ts";
+import { textNextSigners, textSignedCopies } from "./signer-text.ts";
 import { signingProviderById } from "./services/signing-providers.ts";
 import {
   buildEnvelopeCertificateKey,
@@ -295,6 +297,8 @@ type SubmitSigningOptions = {
   /** Set when a signing provider signed: see provider-signing.ts. */
   providerSignature?: ProviderSignatureCompletion;
   requestMeta?: SigningRequestMeta;
+  /** Used for envelopes sent by text. */
+  smsSender?: SmsSender | null;
   /** The account this browser is signed in to, if any: see saved-signature.ts. */
   signedInAccount?: SignedInAccount | null;
   storageService?: StorageService;
@@ -381,6 +385,7 @@ function getSigningDoneRedirectPath(
   token: string,
   envelopeTitle: string,
   approved = false,
+  byText = false,
 ): string {
   const searchParams = new URLSearchParams();
 
@@ -388,6 +393,10 @@ function getSigningDoneRedirectPath(
 
   if (approved) {
     searchParams.set("approved", "1");
+  }
+
+  if (byText) {
+    searchParams.set("by", "text");
   }
 
   return `/sign/${encodeURIComponent(token)}/done?${searchParams.toString()}`;
@@ -610,6 +619,7 @@ async function getEnvelopeRow(
           user_id AS "userId",
           title,
           status,
+          delivery,
           source_pdf_key AS "sourcePdfKey",
           source_pdf_filename AS "sourcePdfFilename",
           source_pdf_size_bytes AS "sourcePdfSizeBytes",
@@ -1895,8 +1905,10 @@ async function readSignerDisclosure(
     settings.consentDisclosure,
   );
 
+  const byText = context.envelope.delivery === "text";
   const sections = buildDisclosureSections(
     {
+      byText,
       contactAddress: settings.supportAddress ?? context.sender.email,
       senderName: normalizeSenderName(context.sender),
     },
@@ -1915,7 +1927,7 @@ async function readSignerDisclosure(
     // that were shown.
     version:
       customDisclosure === null
-        ? getDisclosureVersion(null)
+        ? `${getDisclosureVersion(null)}${byText ? "-text" : ""}`
         : getDisclosureVersion(disclosureSectionsAsText(sections)),
   };
 }
@@ -2854,6 +2866,7 @@ async function submitSigningOnce(
     providerSignature,
     requestMeta = {},
     signedInAccount,
+    smsSender = createSmsSender(),
     storageService: givenStorageService,
     verifiedMethods = [],
     verifyPassword,
@@ -2874,7 +2887,12 @@ async function submitSigningOnce(
     : null;
   const doneRedirectPath = embedded?.origin
     ? `/embed/sign/${encodeURIComponent(token)}/done?${new URLSearchParams({ origin: embedded.origin, title: context.envelope.title, ...(approval ? { approved: "1" } : {}) }).toString()}`
-    : getSigningDoneRedirectPath(token, context.envelope.title, approval);
+    : getSigningDoneRedirectPath(
+        token,
+        context.envelope.title,
+        approval,
+        context.envelope.delivery === "text",
+      );
 
   if (approval !== isApprover(context.signer)) {
     throw new SigningMutationError(
@@ -3220,7 +3238,22 @@ async function submitSigningOnce(
       // Nobody to invite while others in this step are still signing. In
       // an embedded envelope nobody is emailed: the app starts the next
       // step's turns, and the signer.signed webhook shows who is next.
-      const invitations = embedded ? [] : nextSignerDeliveries;
+      const byText = context.envelope.delivery === "text";
+      const invitations = embedded || byText ? [] : nextSignerDeliveries;
+
+      if (byText) {
+        // The signature is saved. A text that fails leaves the sender's
+        // "Send by text" button for that signer.
+        await textNextSigners({
+          database,
+          envelopeId: context.envelope.id,
+          now: routedAt,
+          senderName: normalizeSenderName(context.sender),
+          signers: nextSignerDeliveries,
+          sender: smsSender,
+          title: context.envelope.title,
+        });
+      }
       // The signature is saved by now, so a failed lookup only leaves the
       // invitations without the name of who each is for.
       const sharingEmail =
@@ -3545,6 +3578,19 @@ async function submitSigningOnce(
       throw error;
     }
 
+    const byText = context.envelope.delivery === "text";
+
+    if (byText) {
+      await textSignedCopies({
+        database,
+        envelopeId: context.envelope.id,
+        sender: smsSender,
+        senderName: normalizeSenderName(context.sender),
+        signerIds: completedSigners.map((signer) => signer.id!),
+        title: context.envelope.title,
+      });
+    }
+
     try {
       await sendCompletionEmails({
         attachments: {
@@ -3557,7 +3603,8 @@ async function submitSigningOnce(
         envelopeId: context.envelope.id,
         envelopeTitle: context.envelope.title,
         sender: context.sender,
-        signers: completedSigners,
+        // Signers of an envelope sent by text got their copy by text.
+        signers: byText ? [] : completedSigners,
       });
     } catch (error) {
       console.error(

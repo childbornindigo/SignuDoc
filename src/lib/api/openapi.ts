@@ -190,7 +190,7 @@ export function buildOpenApiDocument(
             },
             createdAt: { format: "date-time", type: "string" },
             declinedAt: isoTime,
-            delivery: { enum: ["email", "embedded"], type: "string" },
+            delivery: { enum: ["email", "embedded", "text"], type: "string" },
             expired: { type: "boolean" },
             expiresAt: isoTime,
             files: {

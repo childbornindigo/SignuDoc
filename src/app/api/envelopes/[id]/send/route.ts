@@ -25,6 +25,7 @@ type SendEnvelopeRequest = {
   expiresInDays?: unknown;
   reminderIntervalDays?: unknown;
   signatureLevel?: unknown;
+  delivery?: unknown;
   permittedUseConfirmed?: boolean;
 };
 
@@ -73,6 +74,7 @@ export async function POST(
     expiresInDays: body.expiresInDays ?? undefined,
     reminderIntervalDays: body.reminderIntervalDays ?? undefined,
     signatureLevel: body.signatureLevel ?? undefined,
+    delivery: body.delivery ?? undefined,
   });
 
   if (!options.success) {
@@ -93,6 +95,7 @@ export async function POST(
         expiresInDays: options.data.expiresInDays,
         reminderIntervalDays: options.data.reminderIntervalDays,
         signatureLevel: options.data.signatureLevel,
+        delivery: options.data.delivery,
         ipAddress,
         offerSignNow: true,
         senderEmail: session.user.email,

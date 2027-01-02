@@ -6,6 +6,8 @@ const fallbackEnvelopeTitle = "this document";
 type SigningDoneShellProps = {
   /** An approver approved, rather than a signer signing. */
   approved?: boolean;
+  /** The envelope went by text, so the copy does too. */
+  byText?: boolean;
   /** Shown inside another app's page, which carries on from here. */
   embedded?: boolean;
   envelopeTitle?: string | null;
@@ -13,6 +15,7 @@ type SigningDoneShellProps = {
 
 export function SigningDoneShell({
   approved = false,
+  byText = false,
   embedded = false,
   envelopeTitle,
 }: SigningDoneShellProps) {
@@ -65,8 +68,9 @@ export function SigningDoneShell({
             .
           </p>
           <p className="mx-auto mt-3 max-w-[480px] text-base leading-7 text-(--secondary)">
-            You&apos;ll receive an email with the signed document once all
-            parties have signed.
+            {byText
+              ? "You'll get a text with a link to the signed document once all parties have signed."
+              : "You'll receive an email with the signed document once all parties have signed."}
           </p>
           {embedded ? null : (
             <p className="mt-8 inline-flex rounded-full bg-(--surface) px-4 py-2 text-sm font-semibold text-(--secondary)">

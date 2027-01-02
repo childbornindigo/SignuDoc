@@ -44,7 +44,13 @@ async function create(status: "draft" | "sent") {
     [signerId, envelopeId, status === "sent" ? "notified" : "pending"],
   );
 
-  return { envelopeId, senderEmail: "s@example.test", signerId, userId };
+  return {
+    envelopeId,
+    senderEmail: "s@example.test",
+    senderName: "Sam Sender",
+    signerId,
+    userId,
+  };
 }
 
 async function hash(signerId: string) {
@@ -58,7 +64,7 @@ async function hash(signerId: string) {
 
 test("texts the signer's link to the typed number and keeps the number", async () => {
   const ids = await create("sent");
-  const sent: { body: string; to: string }[] = [];
+  const sent: { message: string; to: string }[] = [];
 
   await textSigningLink(
     { ...ids, phone: "(416) 555-0100" },
@@ -68,8 +74,8 @@ test("texts the signer's link to the typed number and keeps the number", async (
   assert.equal(sent.length, 1);
   assert.equal(sent[0]!.to, "+14165550100");
   assert.match(
-    sent[0]!.body,
-    /^Your signing link: https:\/\/sign\.example\.test\/sign\/\S+$/,
+    sent[0]!.message,
+    /^Hi Jo, Sam Sender asks you to sign "Contract words": https:\/\/sign\.example\.test\/sign\/\S+$/,
   );
   assert.notEqual(await hash(ids.signerId), null);
   assert.deepEqual(

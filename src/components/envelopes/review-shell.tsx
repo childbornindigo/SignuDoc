@@ -107,6 +107,7 @@ export function ReviewShell({
   const [signatureLevel, setSignatureLevel] =
     useState<SignatureLevel>("simple");
   const [isConfirmationOpen, setIsConfirmationOpen] = useState(false);
+  const [byText, setByText] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [sendPhase, setSendPhase] = useState<SendPhase>("idle");
   const [sendError, setSendError] = useState<string | null>(null);
@@ -135,7 +136,8 @@ export function ReviewShell({
     setIsConfirmationOpen(false);
   }
 
-  function openConfirmation() {
+  function openConfirmation(text: boolean) {
+    setByText(text);
     setNotice(null);
     setSendError(null);
     setSendPhase("idle");
@@ -160,7 +162,8 @@ export function ReviewShell({
         body: JSON.stringify({
           expiresInDays: deadlineDays,
           permittedUseConfirmed: true,
-          reminderIntervalDays: reminderDays,
+          reminderIntervalDays: byText ? null : reminderDays,
+          ...(byText ? { delivery: "text" } : {}),
           ...(record?.signingProvider ? { signatureLevel } : {}),
         }),
         headers: {
@@ -397,6 +400,7 @@ export function ReviewShell({
                         )}
                         <SignerText
                           canSend={false}
+                          numberOnly
                           envelopeId={envelopeId}
                           initialPhone={phones?.[signer.id]}
                           signerId={signer.id}
@@ -426,7 +430,9 @@ export function ReviewShell({
             <p className="notice notice-accent mt-4 font-medium">
               {signsAtTheSameTime
                 ? "After you send, everyone numbered 1 receives an email with a link to sign. Signers with the same number sign at the same time, and the next number is invited once they have all signed."
-                : "After you send, Signer 1 will receive an email with a link to sign. Each signer is notified in order after the previous signer completes."}
+                : "After you send, Signer 1 will receive an email with a link to sign. Each signer is notified in order after the previous signer completes."}{" "}
+              Send by text texts each person their link instead, and no email is
+              needed. Enter every mobile number first.
             </p>
 
             <div className="well mt-4 p-4">
@@ -538,7 +544,17 @@ export function ReviewShell({
           >
             ← Back
           </ShellButton>
-          <ShellButton disabled={!canSend} onClick={openConfirmation}>
+          <ShellButton
+            disabled={!canSend || signatureLevel !== "simple"}
+            onClick={() => openConfirmation(true)}
+            variant="secondary"
+          >
+            Send by text
+          </ShellButton>
+          <ShellButton
+            disabled={!canSend}
+            onClick={() => openConfirmation(false)}
+          >
             Send envelope
           </ShellButton>
         </div>
@@ -546,6 +562,7 @@ export function ReviewShell({
 
       {isConfirmationOpen ? (
         <SendConfirmationDialog
+          byText={byText}
           deadlineDays={deadlineDays}
           errorMessage={sendPhase === "error" ? sendError : null}
           firstSignerName={
@@ -663,6 +680,7 @@ function SignNowDialog({ emailed, onLater, onSignNow }: SignNowDialogProps) {
 }
 
 type SendConfirmationDialogProps = {
+  byText: boolean;
   /** Approvers in the signing order, who approve or reject. */
   approverCount: number;
   deadlineDays: number;
@@ -694,6 +712,7 @@ function describeSigningOrderPeople(
 
 function SendConfirmationDialog({
   approverCount,
+  byText,
   deadlineDays,
   errorMessage,
   firstSignerName,
@@ -732,6 +751,7 @@ function SendConfirmationDialog({
                     : firstStepSize > 1
                       ? `${firstSignerName} will be notified immediately, ${approverCount > 0 ? "to act" : "to sign"} at the same time.`
                       : `The first ${firstLabel} (${firstSignerName}) will be notified immediately.`}{" "}
+                  {byText ? "Links go by text. " : null}
                   The request expires in {deadlineDays} days.
                 </p>
                 {signatureType ? (

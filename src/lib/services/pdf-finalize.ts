@@ -2155,6 +2155,17 @@ function describeEmbeddedDelivery(embedded: Record<string, unknown>): string {
   return `a signing link given to the app at ${origin}${key} (embedded signing; identifying the signer was left to that app)`;
 }
 
+function wentByText(
+  all: readonly AuditEventRecord[],
+  forSigner: readonly AuditEventRecord[],
+): boolean {
+  return (
+    all.some(
+      (event) => event.event === "sent" && event.metadata?.delivery === "text",
+    ) || forSigner.some((event) => event.metadata?.channel === "sms")
+  );
+}
+
 /** What the record shows about how one signer was identified and agreed. */
 function describeSignerEvidence(
   signer: SignerRecord,
@@ -2210,7 +2221,9 @@ function describeSignerEvidence(
   const checks = [
     embedded
       ? describeEmbeddedDelivery(embedded)
-      : "possession of the emailed signing link",
+      : wentByText(auditEvents, forSigner)
+        ? "possession of the signing link sent by text"
+        : "possession of the emailed signing link",
     ...readStringArray((signed ?? ended)?.metadata?.authMethods).map(
       (method) => AUTHENTICATION_LABELS[method] ?? method,
     ),

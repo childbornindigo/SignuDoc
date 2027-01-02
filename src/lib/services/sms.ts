@@ -1,8 +1,8 @@
-export type SmsMessage = { body: string; to: string };
+export type SmsMessage = { message: string; to: string };
 export type SmsSender = { send: (message: SmsMessage) => Promise<void> };
 
 /**
- * The sender is an HTTPS endpoint taking {to, body} with an x-api-key header.
+ * The sender is an HTTPS endpoint taking {to, message} with an x-api-key header.
  * Null until both settings exist: no number or provider is assumed.
  */
 export function createSmsSender(

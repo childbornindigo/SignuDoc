@@ -4,6 +4,7 @@ import { SigningStateScreen } from "@/components/signing/signing-state-screen";
 type SignDonePageProps = {
   searchParams?: Promise<{
     approved?: string | string[];
+    by?: string | string[];
     status?: string | string[];
     title?: string | string[];
   }>;
@@ -42,6 +43,7 @@ export default async function SignDonePage({
   return (
     <SigningDoneShell
       approved={resolvedSearchParams?.approved === "1"}
+      byText={resolvedSearchParams?.by === "text"}
       envelopeTitle={envelopeTitle}
     />
   );

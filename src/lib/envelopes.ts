@@ -109,6 +109,13 @@ import {
   issueSigningLink,
   type IssuedSigningLink,
 } from "./services/signing-links.ts";
+import { type SmsSender, createSmsSender } from "./services/sms.ts";
+import {
+  buildInvitationText,
+  buildVoidedText,
+  markTexted,
+  readEnvelopePhones,
+} from "./signer-text.ts";
 import {
   buildEnvelopeCertificateKey,
   buildEnvelopeOriginalPdfKey,
@@ -179,7 +186,7 @@ type SendDraftEnvelopeInput = {
    * "embedded": signers sign inside another app (see embedding.ts), so no
    * invitations or reminders are emailed. API only. "email" by default.
    */
-  delivery?: "email" | "embedded";
+  delivery?: "email" | "embedded" | "text";
   /** How many days signers get. The default applies when left out. */
   expiresInDays?: number;
   /** Days between automatic reminders. Null or left out means none. */
@@ -227,6 +234,7 @@ type CorrectSentEnvelopeSignerOptions = {
 type ExpectedRecipient = { email: string; name: string };
 
 type SendDraftEnvelopeOptions = {
+  smsSender?: SmsSender | null;
   database?: DbPool;
   /**
    * The people the caller confirmed. When given, the draft is sent only if
@@ -244,6 +252,7 @@ export const draftRecipientsChangedMessage =
   "This draft's recipients were changed after the list was confirmed, so it was not sent. Check the draft and send it from there.";
 
 type VoidEnvelopeOptions = {
+  smsSender?: SmsSender | null;
   database?: DbPool;
   emailService?: EmailService;
   storageService?: StorageService;
@@ -253,7 +262,7 @@ type EnvelopeRow = {
   completedAt: number | null;
   createdAt: number;
   declinedAt: number | null;
-  delivery?: "email" | "embedded";
+  delivery?: "email" | "embedded" | "text";
   evidenceKey: string | null;
   expiresAt: number | null;
   id: string;
@@ -515,7 +524,7 @@ export type EnvelopeDetailData = {
   /** Set while the envelope is out for signature. */
   deadline: EnvelopeDetailDeadline | null;
   /** "email", or "embedded" when signers sign inside another app. */
-  delivery?: "email" | "embedded";
+  delivery?: "email" | "embedded" | "text";
   /** Days between automatic reminders while it is out. Null when off. */
   reminderIntervalDays: number | null;
   envelopeId: string;
@@ -2853,7 +2862,11 @@ export async function sendDraftEnvelope(
   userId: string,
   envelopeId: string,
   input: SendDraftEnvelopeInput,
-  { database = getDb(), expectedRecipients }: SendDraftEnvelopeOptions = {},
+  {
+    database = getDb(),
+    expectedRecipients,
+    smsSender = createSmsSender(),
+  }: SendDraftEnvelopeOptions = {},
 ): Promise<SendDraftEnvelopeResult> {
   const envelope = await getEnvelopeByIdForUser(userId, envelopeId, database);
 
@@ -3047,6 +3060,55 @@ export async function sendDraftEnvelope(
     }
   }
 
+  // By text: everything that could stop a later signer is refused now,
+  // before anything goes out.
+  let phones = new Map<string, string>();
+
+  if (delivery === "text") {
+    if (part11 || signatureLevel !== "simple") {
+      throw new EnvelopeMutationError(
+        "Sending by text works with SignuDoc signatures only.",
+        400,
+      );
+    }
+
+    if (!smsSender) {
+      throw new EnvelopeMutationError("Texting is not connected yet.", 503);
+    }
+
+    const copies = await queryOne<{ id: string }>(
+      database,
+      `SELECT id FROM signers WHERE envelope_id = $1 AND role = 'cc' LIMIT 1`,
+      [envelopeId],
+    );
+
+    if (copies) {
+      throw new EnvelopeMutationError(
+        "Copy recipients only get email. Remove them to send by text.",
+        400,
+      );
+    }
+
+    const checks = await listSignerCheckSettings(envelopeId, database);
+
+    if ([...checks.values()].some((check) => check.requireEmailCode)) {
+      throw new EnvelopeMutationError(
+        "Turn off emailed codes to send by text.",
+        400,
+      );
+    }
+
+    phones = await readEnvelopePhones(envelopeId, database);
+    const missing = signers.filter((signer) => !phones.has(signer.id));
+
+    if (missing.length > 0) {
+      throw new EnvelopeMutationError(
+        `Add a mobile number for ${missing.map((signer) => signer.name).join(", ")} before sending by text.`,
+        400,
+      );
+    }
+  }
+
   const part11SignerAccounts = new Map<
     string,
     { name: string; userId: string }
@@ -3126,7 +3188,7 @@ export async function sendDraftEnvelope(
   const sentAt = Math.floor(Date.now() / 1000);
   const expiresAt = deadlineFromDays(sentAt, input.expiresInDays);
   const reminderIntervalDays =
-    delivery === "embedded" ? null : (input.reminderIntervalDays ?? null);
+    delivery === "email" ? (input.reminderIntervalDays ?? null) : null;
   const issuedLinks = new Map<string, IssuedSigningLink>();
 
   for (const signer of firstSigners) {
@@ -3210,6 +3272,7 @@ export async function sendDraftEnvelope(
             turn_started_at = NULL,
             last_notified_at = NULL,
             last_nudged_at = NULL,
+            texted_at = NULL,
             signed_at = NULL,
             declined_at = NULL,
             decline_reason = NULL,
@@ -3236,6 +3299,12 @@ export async function sendDraftEnvelope(
           `UPDATE envelopes SET delivery = 'embedded' WHERE id = $1`,
           [envelopeId],
         );
+      }
+
+      if (delivery === "text") {
+        await tx.query(`UPDATE envelopes SET delivery = 'text' WHERE id = $1`, [
+          envelopeId,
+        ]);
       }
 
       if (part11) {
@@ -3314,7 +3383,7 @@ export async function sendDraftEnvelope(
           ipAddress: input.ipAddress ?? null,
           metadata: {
             ...(input.apiKeyId ? { apiKeyId: input.apiKeyId } : {}),
-            ...(delivery === "embedded" ? { delivery } : {}),
+            ...(delivery === "email" ? {} : { delivery }),
             // The send route refuses a send without this confirmation.
             expiresAt,
             reminderIntervalDays,
@@ -3388,27 +3457,49 @@ export async function sendDraftEnvelope(
   const invitationMessageIds = new Map<string, string | undefined>();
   let branding: Branding;
 
+  // Emails or texts one signer their link, returning the email's id.
+  const invite = async (
+    signer: (typeof firstSigners)[number],
+  ): Promise<string | undefined> => {
+    const signingUrl = issuedLinks.get(signer.id)!.url;
+
+    if (delivery === "text") {
+      await smsSender!.send({
+        message: buildInvitationText({
+          approver: signer.role === "approver",
+          senderName: input.senderName,
+          signerName: signer.name,
+          title: envelope.title,
+          url: signingUrl,
+        }),
+        to: phones.get(signer.id)!,
+      });
+      await markTexted(signer.id, sentAt, database);
+
+      return undefined;
+    }
+
+    return (
+      await emailService.send(
+        buildSigningInvitationEmail({
+          branding,
+          envelopeTitle: envelope.title,
+          expiresAt,
+          role: signer.role,
+          part11,
+          senderName: input.senderName,
+          sharedAddress: sharingEmail.has(signer.id),
+          signerEmail: signer.email,
+          signerName: signer.name,
+          signingUrl,
+        }),
+      )
+    ).messageId;
+  };
+
   try {
     branding = await getBranding();
-    invitationMessageIds.set(
-      firstSigner.id,
-      (
-        await emailService.send(
-          buildSigningInvitationEmail({
-            branding,
-            envelopeTitle: envelope.title,
-            expiresAt,
-            role: firstSigner.role,
-            part11,
-            senderName: input.senderName,
-            sharedAddress: sharingEmail.has(firstSigner.id),
-            signerEmail: firstSigner.email,
-            signerName: firstSigner.name,
-            signingUrl: issuedLinks.get(firstSigner.id)!.url,
-          }),
-        )
-      ).messageId,
-    );
+    invitationMessageIds.set(firstSigner.id, await invite(firstSigner));
   } catch (error) {
     await withTransaction(async (tx) => {
       const revertedEnvelope = await tx.query(
@@ -3419,6 +3510,7 @@ export async function sendDraftEnvelope(
             sent_at = NULL,
             expires_at = NULL,
             reminder_interval_days = NULL,
+            delivery = 'email',
             part11 = false,
             signature_level = 'simple',
             signature_provider = NULL,
@@ -3487,35 +3579,25 @@ export async function sendDraftEnvelope(
       );
     }, database).catch((rollbackError) => {
       console.error(
-        `Failed to roll back sent envelope ${envelopeId} after email delivery failure:`,
+        `Failed to roll back sent envelope ${envelopeId} after delivery failure:`,
         rollbackError,
       );
     });
+
+    if (delivery === "text") {
+      console.error(`The text for envelope ${envelopeId} failed:`, error);
+      throw new EnvelopeMutationError(
+        `The text to ${firstSigner.name} was not accepted, so this is still a draft. Check the number and try again.`,
+        502,
+      );
+    }
 
     throw error;
   }
 
   for (const signer of firstSigners.slice(1)) {
     try {
-      invitationMessageIds.set(
-        signer.id,
-        (
-          await emailService.send(
-            buildSigningInvitationEmail({
-              branding,
-              envelopeTitle: envelope.title,
-              expiresAt,
-              role: signer.role,
-              part11,
-              senderName: input.senderName,
-              sharedAddress: sharingEmail.has(signer.id),
-              signerEmail: signer.email,
-              signerName: signer.name,
-              signingUrl: issuedLinks.get(signer.id)!.url,
-            }),
-          )
-        ).messageId,
-      );
+      invitationMessageIds.set(signer.id, await invite(signer));
     } catch (error) {
       console.error(
         `Failed to send the invitation for envelope ${envelopeId} to ${signer.email}:`,
@@ -3525,7 +3607,7 @@ export async function sendDraftEnvelope(
   }
 
   for (const signer of firstSigners) {
-    if (!invitationMessageIds.has(signer.id)) {
+    if (delivery === "text" || !invitationMessageIds.has(signer.id)) {
       continue;
     }
 
@@ -3554,9 +3636,10 @@ export async function sendDraftEnvelope(
   // same link, so signing through it is signing through the email, with the
   // same checks and the same audit trail, and the emailed link shows the
   // document as signed afterwards.
-  const signNowSigner = input.offerSignNow
-    ? findSignNowSigner(signers, input.senderEmail)
-    : null;
+  const signNowSigner =
+    input.offerSignNow && delivery === "email"
+      ? findSignNowSigner(signers, input.senderEmail)
+      : null;
   const signNowLink = signNowSigner ? issuedLinks.get(signNowSigner.id) : null;
 
   return sendEnvelopeResponseSchema.parse({
@@ -3697,6 +3780,9 @@ const SENT_ENVELOPE_SIGNER_CORRECTION_MESSAGE =
 const EMBEDDED_SIGNER_CORRECTION_MESSAGE =
   "This envelope is signed in another app, which says who signs. Void it and send a new one to change a signer.";
 
+const TEXT_SIGNER_CORRECTION_MESSAGE =
+  "This envelope was sent by text. To change a number, press Send by text with the new one. To change a name or email, void it and copy it to a new draft.";
+
 /**
  * Fixes the name and/or email of a signer who has not signed or declined on
  * an envelope that is out for signature. The signing link they already have
@@ -3771,6 +3857,10 @@ export async function correctSentEnvelopeSigner(
         SENT_ENVELOPE_SIGNER_CORRECTION_MESSAGE,
         409,
       );
+    }
+
+    if (envelope.delivery === "text") {
+      throw new EnvelopeMutationError(TEXT_SIGNER_CORRECTION_MESSAGE, 409);
     }
 
     // Checked again on the locked row: an embedded send may have landed
@@ -4120,6 +4210,13 @@ export async function changeEnvelopeReminders(
       throw new EnvelopeMutationError("Envelope not found.", 404);
     }
 
+    if (envelope.status === "sent" && envelope.delivery === "text") {
+      throw new EnvelopeMutationError(
+        "This envelope was sent by text, so there are no automatic reminders.",
+        409,
+      );
+    }
+
     if (envelope.status === "sent" && envelope.delivery === "embedded") {
       throw new EnvelopeMutationError(
         "This envelope is signed in another app, so SignuDoc does not send automatic reminders for it.",
@@ -4178,6 +4275,7 @@ async function voidSentEnvelopeOnce(
   {
     database = getDb(),
     emailService: givenEmailService,
+    smsSender = createSmsSender(),
     storageService: givenStorageService,
   }: VoidEnvelopeOptions = {},
 ): Promise<VoidEnvelopeResult> {
@@ -4212,8 +4310,9 @@ async function voidSentEnvelopeOnce(
     (signer) => signer.status === "notified" || signer.status === "signed",
   );
   const voidedAt = Math.floor(Date.now() / 1000);
+  const byText = envelope.delivery === "text";
   const emailService =
-    invitedSigners.length > 0
+    invitedSigners.length > 0 && !byText
       ? (givenEmailService ?? createEmailServiceForSending())
       : null;
   const storageService = givenStorageService ?? createStorageService();
@@ -4453,6 +4552,31 @@ async function voidSentEnvelopeOnce(
 
     throw error;
   });
+
+  if (byText && smsSender) {
+    const phones = await readEnvelopePhones(envelopeId, database);
+
+    for (const signer of invitedSigners) {
+      const to = signer.id ? phones.get(signer.id) : undefined;
+
+      if (!to) continue;
+
+      await smsSender
+        .send({
+          message: buildVoidedText({
+            senderName: input.senderName,
+            title: envelope.title,
+          }),
+          to,
+        })
+        .catch((error: unknown) => {
+          console.error(
+            `Failed to text the void notice for envelope ${envelopeId}:`,
+            error,
+          );
+        });
+    }
+  }
 
   if (emailService && invitedSigners.length > 0) {
     const branding = await getBranding().catch(() => null);

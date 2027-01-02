@@ -23,6 +23,8 @@ export type DisclosureParty = {
   /** Who to ask for a paper copy or to withdraw: the organization or sender. */
   contactAddress: string | null;
   senderName: string;
+  /** The envelope went by text, so the signed copy does too. */
+  byText?: boolean;
 };
 
 /** A section with no heading is shown as a plain paragraph. */
@@ -38,6 +40,7 @@ function contactFor(party: DisclosureParty): string {
 function standardSections(
   sender: string,
   contact: string,
+  byText = false,
 ): DisclosureSection[] {
   return [
     {
@@ -54,7 +57,7 @@ function standardSections(
     },
     {
       heading: "What you need",
-      text: "A current web browser and a device that can open and save PDF files. You will receive the signed document by email, so keep your email address up to date with the sender. Download and keep the signed copy: it is your record.",
+      text: `A current web browser and a device that can open and save PDF files. You will receive ${byText ? "a link to the signed document by text, so keep your mobile number" : "the signed document by email, so keep your email address"} up to date with the sender. Download and keep the signed copy: it is your record.`,
     },
     {
       heading: "This agreement covers",
@@ -66,7 +69,7 @@ function standardSections(
 export function buildElectronicRecordsDisclosure(
   party: DisclosureParty,
 ): DisclosureSection[] {
-  return standardSections(party.senderName, contactFor(party));
+  return standardSections(party.senderName, contactFor(party), party.byText);
 }
 
 /**

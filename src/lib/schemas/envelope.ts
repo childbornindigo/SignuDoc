@@ -52,6 +52,8 @@ export const sendEnvelopeOptionsSchema = z.object({
   reminderIntervalDays: reminderIntervalDaysSchema.optional(),
   /** Simple unless the install has a signing provider. */
   signatureLevel: z.enum(["simple", "advanced", "qualified"]).optional(),
+  /** "text": every signer gets their link by text. Email by default. */
+  delivery: z.enum(["email", "text"]).optional(),
 });
 
 export const changeRemindersSchema = z.object({
@@ -154,7 +156,7 @@ export const signatureLevelSchema = z.enum(["simple", "advanced", "qualified"]);
 export type EnvelopeSignatureLevel = z.infer<typeof signatureLevelSchema>;
 
 /** How signers receive signing links. See embedding.ts. */
-export const envelopeDeliverySchema = z.enum(["email", "embedded"]);
+export const envelopeDeliverySchema = z.enum(["email", "embedded", "text"]);
 
 export type EnvelopeDelivery = z.infer<typeof envelopeDeliverySchema>;
 
