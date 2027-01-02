@@ -34,6 +34,7 @@ import type {
 } from "@/lib/envelopes";
 import {
   canEditAutomaticReminders,
+  showsPhoneBox,
   describeAutomaticReminders,
   describeCopyRecipientDelivery,
   describeDeadlineDialogNote,
@@ -1023,12 +1024,12 @@ export function EnvelopeDetailShell({
                       <p className="mt-2 text-sm leading-6 text-(--secondary)">
                         {signer.metaLabel}
                       </p>
-                      {isOwnEnvelope &&
-                      signer.role !== "approver" &&
-                      (activeRecord.status === "draft" ||
-                        activeRecord.status === "sent" ||
-                        (activeRecord.status === "completed" &&
-                          record.delivery === "text")) ? (
+                      {showsPhoneBox({
+                        delivery: record.delivery,
+                        isOwnEnvelope,
+                        role: signer.role,
+                        status: activeRecord.status,
+                      }) ? (
                         <SignerText
                           canSend={
                             signer.status === "waiting" ||

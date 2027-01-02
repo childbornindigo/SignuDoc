@@ -364,6 +364,35 @@ test("cancelling texts the person who was invited, and no one else", async () =>
   );
 });
 
+test("a refused re-send leaves the signed copy link working", async () => {
+  const draft = await createDraft(["Ann One"]);
+  const { sender, sent } = standIn();
+
+  await send(draft, sender);
+  await sign(tokenIn(sent[0]!), draft.signers[0]!.fieldId, sender);
+  await database.query(
+    "update signers set texted_at = null where envelope_id = $1",
+    [draft.envelopeId],
+  );
+  await assert.rejects(
+    textSigningLink(
+      {
+        envelopeId: draft.envelopeId,
+        phone: "4165550100",
+        senderEmail: "sam@example.test",
+        senderName: "Sam Sender",
+        signerId: draft.signers[0]!.id,
+        userId: draft.userId,
+      },
+      { database, sender: standIn(true).sender },
+    ),
+    /not accepted/,
+  );
+  assert.ok(
+    await getPublicEnvelopeDownloadForToken(tokenIn(sent[1]!), { database }),
+  );
+});
+
 test("no email provider was set and nothing was written to an outbox", async () => {
   assert.equal(process.env.EMAIL_DRIVER, undefined);
   assert.equal((await readdir(workDir)).includes("outbox"), false);

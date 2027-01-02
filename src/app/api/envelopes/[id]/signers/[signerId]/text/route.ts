@@ -25,7 +25,7 @@ export async function POST(request: Request, context: Context) {
   const limited = await applyRateLimit({
     category: "envelope_nudge",
     key: buildRateLimitKey(["signer-text", session.user.id, id]),
-    limit: 20,
+    limit: 100,
     request,
     userId: session.user.id,
     windowMs: 60 * 60 * 1000,

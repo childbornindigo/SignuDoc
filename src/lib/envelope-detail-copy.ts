@@ -100,3 +100,22 @@ export function describeDeadlineDialogNote(input: {
     ? "The new deadline counts from now. The signing link that was already sent will work again."
     : "The new deadline counts from now. The signing link that was already sent keeps working until then.";
 }
+
+/** Whether a signer's row has the mobile number box. */
+export function showsPhoneBox(input: {
+  delivery?: EnvelopeDelivery;
+  isOwnEnvelope: boolean;
+  role?: string;
+  status: string;
+}): boolean {
+  return (
+    input.isOwnEnvelope &&
+    // By text there is no reminder, so an approver needs the button too.
+    (input.role !== "approver" ||
+      input.delivery === "text" ||
+      input.status === "draft") &&
+    (input.status === "draft" ||
+      input.status === "sent" ||
+      (input.status === "completed" && input.delivery === "text"))
+  );
+}

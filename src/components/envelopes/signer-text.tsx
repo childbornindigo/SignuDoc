@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import { createSavedPhone } from "@/lib/phone-box";
+
 export function SignerText(props: {
   canSend: boolean;
   /** A draft only saves the number: the whole envelope is sent at once. */
@@ -13,10 +15,13 @@ export function SignerText(props: {
   const [phone, setPhone] = useState(props.initialPhone ?? "");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
+  const [saved] = useState(() => createSavedPhone(props.initialPhone ?? ""));
 
   async function post(send: boolean) {
     setBusy(true);
     setStatus("");
+    // Kept before the answer, so a second edit made meanwhile is still saved.
+    saved.keep(phone);
 
     try {
       const response = await fetch(
@@ -31,6 +36,8 @@ export function SignerText(props: {
         error?: string;
       } | null;
 
+      if (!response.ok) saved.forget();
+
       setStatus(
         response.ok
           ? send
@@ -39,6 +46,7 @@ export function SignerText(props: {
           : (payload?.error ?? "That did not work. Try again."),
       );
     } catch {
+      saved.forget();
       setStatus("That did not work. Try again.");
     } finally {
       setBusy(false);
@@ -52,7 +60,7 @@ export function SignerText(props: {
         className="field-input min-w-0 flex-1"
         inputMode="tel"
         onBlur={() => {
-          if (phone !== (props.initialPhone ?? "")) void post(false);
+          if (saved.needsSave(phone)) void post(false);
         }}
         onChange={(event) => setPhone(event.target.value)}
         placeholder="Mobile number"

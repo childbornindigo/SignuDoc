@@ -167,6 +167,19 @@ async function textSignedCopy(input: {
   signerId: string;
   title: string;
 }): Promise<void> {
+  // A new link replaces the stored one, so the old one is kept to put back.
+  const previous = await queryOne<{
+    createdAt: number;
+    expiresAt: number;
+    tokenHash: string;
+  }>(
+    input.database,
+    `SELECT token_hash AS "tokenHash", expires_at AS "expiresAt",
+        created_at AS "createdAt"
+      FROM recipient_download_tokens
+      WHERE envelope_id = $1 AND signer_id = $2 AND file_type = 'signed'`,
+    [input.envelopeId, input.signerId],
+  );
   const link = await createRecipientDownloadLink(
     {
       envelopeId: input.envelopeId,
@@ -176,14 +189,37 @@ async function textSignedCopy(input: {
     { database: input.database },
   );
 
-  await input.sender.send({
+  const message = {
     message: buildSignedCopyText({
       senderName: input.senderName,
       title: input.title,
       url: link.url,
     }),
     to: input.phone,
-  });
+  };
+
+  try {
+    await input.sender.send(message);
+  } catch (error) {
+    if (previous) {
+      await input.database.query(
+        `UPDATE recipient_download_tokens
+          SET token_hash = $1, expires_at = $2, created_at = $3
+          WHERE envelope_id = $4 AND signer_id = $5 AND file_type = 'signed'
+            AND token_hash = $6`,
+        [
+          previous.tokenHash,
+          previous.expiresAt,
+          previous.createdAt,
+          input.envelopeId,
+          input.signerId,
+          link.tokenHash,
+        ],
+      );
+    }
+
+    throw error;
+  }
 }
 
 /**

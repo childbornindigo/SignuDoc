@@ -2155,15 +2155,27 @@ function describeEmbeddedDelivery(embedded: Record<string, unknown>): string {
   return `a signing link given to the app at ${origin}${key} (embedded signing; identifying the signer was left to that app)`;
 }
 
-function wentByText(
+export function wentByText(
   all: readonly AuditEventRecord[],
   forSigner: readonly AuditEventRecord[],
 ): boolean {
-  return (
-    all.some(
-      (event) => event.event === "sent" && event.metadata?.delivery === "text",
-    ) || forSigner.some((event) => event.metadata?.channel === "sms")
+  let byText = all.some(
+    (event) => event.event === "sent" && event.metadata?.delivery === "text",
   );
+
+  // A later reminder replaces the link, so the last one before they signed
+  // is the link they used.
+  for (const event of forSigner) {
+    if (["signed", "approved", "declined", "rejected"].includes(event.event)) {
+      break;
+    }
+
+    if (event.event === "reminded_manual" || event.event === "reminded_auto") {
+      byText = event.metadata?.channel === "sms";
+    }
+  }
+
+  return byText;
 }
 
 /** What the record shows about how one signer was identified and agreed. */
